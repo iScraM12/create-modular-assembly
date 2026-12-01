@@ -47,6 +47,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
     private static final int ROUTE_INTERVAL = 4;
+    private static final int FROGPORT_CHECK_INTERVAL = 20;
 
     /** The address of the step this station serves; empty until a player assigns it. */
     private String stationAddress = "";
@@ -89,11 +90,22 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
      * of a cutting station never receives packages, so its Frogport keeps no address.
      */
     public void syncFrogport() {
+        syncFrogport(false);
+    }
+
+    /**
+     * @param onlyIfEmpty true to fill in a Frogport that has no address and leave one the player typed alone. The
+     *                    station checks this every second, because the Frogport's window, which Create opens when a
+     *                    linked Frogport is placed, can open before the address reaches the client and then saves its
+     *                    empty field when it closes.
+     */
+    private void syncFrogport(boolean onlyIfEmpty) {
         if (level == null || level.isClientSide() || stationAddress.isEmpty() || feedingSaw() != null) {
             return;
         }
         if (level.getBlockEntity(worldPosition.above()) instanceof FrogportBlockEntity port
-            && !stationAddress.equals(port.addressFilter)) {
+            && !stationAddress.equals(port.addressFilter)
+            && (!onlyIfEmpty || port.addressFilter == null || port.addressFilter.isBlank())) {
             port.addressFilter = stationAddress;
             port.filterChanged();
             port.notifyUpdate();
@@ -159,7 +171,11 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
         if (level == null || level.isClientSide()) {
             return;
         }
-        if ((level.getGameTime() + worldPosition.hashCode()) % ROUTE_INTERVAL != 0) {
+        long time = level.getGameTime() + worldPosition.hashCode();
+        if (time % FROGPORT_CHECK_INTERVAL == 0) {
+            syncFrogport(true);
+        }
+        if (time % ROUTE_INTERVAL != 0) {
             return;
         }
         SawBlockEntity saw = feedingSaw();

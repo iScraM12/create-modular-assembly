@@ -86,3 +86,8 @@ data merge block 15 200 0 {HeldItem:{Item:{id:"create:precision_mechanism",count
 #wait 2
 // expect output/precision_mechanism
 data get block 16 200 0 HeldBox
+// 8. A Frogport put on a station without a player (or whose window saved an empty address) gets the station address within a second.
+setblock 6 201 0 create:package_frogport
+#wait 2
+// expect "deploy/cogwheel"
+data get block 6 201 0 AddressFilter

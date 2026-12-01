@@ -20,7 +20,7 @@ Guidance for AI agents working on Create: Modular Assembly.
 
 - Automatic addresses `<step>/<ingredient>` with short words for Create's steps (`deploy/cogwheel`, `fill/lava`, `press`, `cut`), finished items `output/<item>`, scrap `scrap/<item>`; no prefix by default (config). **Create's address fields hold 25 characters** (Frogport/Postbox screen and `AddressEditBox`; the Frogport screen saves its cut text on close), so step addresses are capped at 25 by `Tokens.fit` (cut + `~` + 2-char hash). Output/scrap addresses stay whole and are collected with wildcards (`output/*`). Decided by Marc 2026-12-01 after the first M2 test, replacing `assembly/<step>/<ingredient>`. All lookups go through an `AddressResolver` so a manual table can be switched on later (`addressMode = automatic | table`). The table will live in an in-game **Address Book** item.
 - Assigning a station: click the packager with the step's item (a filled bucket for fluids; the machine for steps without an ingredient, e.g. the Mechanical Press). Each click cycles through the steps the item fits. A screen with JEI drag and drop comes later.
-- A Frogport placed on an Assembly Packager takes the station's address automatically.
+- A Frogport placed on an Assembly Packager takes the station's address automatically: on placement, when the station is set, and every second if its address is empty. The last one is needed because Create opens the Frogport window right after a linked Frogport is placed; in singleplayer it can open before the address reaches the client and then saves its empty field on close (seen at Marc's press station in 0.3.3). A typed non-empty address is never overwritten.
 - One item per package for now; a batch mode option later.
 - Output and scrap addresses: one global pattern in the config for v1, a per-station setting later.
 - Tags become their path with `/` replaced by `_` (`#c:nuggets/iron` -> `nuggets_iron`); nicer names later.
@@ -42,7 +42,7 @@ Guidance for AI agents working on Create: Modular Assembly.
 - **Headless smoke test:** `./gradlew runServer` with `run/eula.txt` (`eula=true`) and `run/server.properties` containing `enable-rcon=true`, `rcon.password=test`, `rcon.port=25575`, `online-mode=false`. Once the log says "RCON running", run `python3 tools/rcon.py tools/smoke/m2-station.txt`; each `data get` has its expected result in the comment above it. Stations are set up with `/data merge` (`StationAddress`, `LastRecipe`), items placed on Depots via their `HeldItem` NBT, and a Hopper stands in for a Frogport. Recipe IDs in item data are the full IDs (`create:sequenced_assembly/sturdy_sheet`). The cutting test `tools/smoke/m2-saw.txt` needs the datapack `tools/smoke/datapack/ma_smoke` copied into `run/world/datapacks/` before the server starts (Create alone has no sequenced recipe with a cut step).
 - Stay on Create's public classes where possible (subclass `PackagerBlockEntity` rather than mixins). The Create version range is `[6.0.10,6.1)`.
 
-## How the station works (M2, 0.3.3)
+## How the station works (M2, 0.3.4)
 
 - `AssemblyPackagerBlock`/`AssemblyPackagerBlockEntity` subclass Create's Packager like Create's Repackager does (no `LINKED` state, own block entity type, Create's renderer and Flywheel visual). Registered through `CreateRegistrate`; blockstate, item model, loot table and pickaxe tag are hand-written resources reusing Create's packager models.
 - `unwrapBox` refuses unless the target inventory is completely empty; Frogports retry on their lazy tick. `attemptToSend` is a no-op (redstone and stock requests do nothing).
@@ -52,4 +52,4 @@ Guidance for AI agents working on Create: Modular Assembly.
 
 ## Milestones
 
-M0 repo and build · M1 step reading and automatic names (`/modularassembly next`) · M2 working station (passed 2026-12-01 with 0.3.2: Precision Mechanisms through three Deployer stations to `output/*`) · M3 playable (start station, recipe selector, goggles, recipe, model) · M4 hooks (datapack step types, Java API, route event, table mode) · M5 ships, trains, release.
+M0 repo and build · M1 step reading and automatic names (`/modularassembly next`) · M2 working station (passed 2026-12-01: Precision Mechanisms through three Deployer stations with 0.3.2, the Engine Assembly through the cutting and press stations with 0.3.3; 0.3.4 fixes Frogport naming) · M3 playable (start station, recipe selector, goggles, recipe, model) · M4 hooks (datapack step types, Java API, route event, table mode) · M5 ships, trains, release.
