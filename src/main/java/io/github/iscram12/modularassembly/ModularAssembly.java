@@ -3,13 +3,15 @@
 package io.github.iscram12.modularassembly;
 
 import com.mojang.logging.LogUtils;
-import com.simibubi.create.AllRecipeTypes;
-import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
-import net.minecraft.world.item.crafting.RecipeType;
+import io.github.iscram12.modularassembly.command.ModularAssemblyCommand;
+import io.github.iscram12.modularassembly.config.MAConfig;
+import io.github.iscram12.modularassembly.step.StepReader;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import org.slf4j.Logger;
 
@@ -19,14 +21,14 @@ public final class ModularAssembly {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public ModularAssembly(IEventBus modEventBus, ModContainer modContainer) {
+        modContainer.registerConfig(ModConfig.Type.SERVER, MAConfig.SPEC);
+        NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> ModularAssemblyCommand.register(event.getDispatcher()));
         NeoForge.EVENT_BUS.addListener(ModularAssembly::onServerStarted);
         LOGGER.info("Create: Modular Assembly loaded");
     }
 
-    // M0 smoke check: proves the mod can see Create's recipes. Replaced by the step reader in M1.
     private static void onServerStarted(ServerStartedEvent event) {
-        RecipeType<SequencedAssemblyRecipe> type = AllRecipeTypes.SEQUENCED_ASSEMBLY.getType();
-        int count = event.getServer().getRecipeManager().getAllRecipesFor(type).size();
+        int count = StepReader.all(event.getServer().getRecipeManager()).size();
         LOGGER.info("Create: Modular Assembly sees {} sequenced assembly recipes", count);
     }
 }

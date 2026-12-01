@@ -1,0 +1,36 @@
+// Create: Modular Assembly - server config.
+// Written with the help of Claude, an AI assistant by Anthropic.
+package io.github.iscram12.modularassembly.config;
+
+import net.neoforged.neoforge.common.ModConfigSpec;
+
+/** Server config, {@code config/create_modular_assembly-server.toml}. */
+public final class MAConfig {
+    public static final ModConfigSpec SPEC;
+    public static final ModConfigSpec.ConfigValue<String> ADDRESS_PREFIX;
+    public static final ModConfigSpec.EnumValue<AddressMode> ADDRESS_MODE;
+    public static final ModConfigSpec.ConfigValue<String> OUTPUT_PATTERN;
+    public static final ModConfigSpec.ConfigValue<String> SCRAP_PATTERN;
+
+    static {
+        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+        builder.comment("How packages of incomplete items are addressed").push("addresses");
+        ADDRESS_PREFIX = builder
+            .comment("First part of every address, for example assembly/deploying/cogwheel")
+            .define("prefix", "assembly");
+        ADDRESS_MODE = builder
+            .comment("AUTOMATIC builds addresses from the step. TABLE is reserved for the Address Book and not implemented yet; it behaves like AUTOMATIC.")
+            .defineEnum("mode", AddressMode.AUTOMATIC);
+        OUTPUT_PATTERN = builder
+            .comment("Address of finished items, after the prefix. {item} is the item's address word.")
+            .define("output", "output/{item}");
+        SCRAP_PATTERN = builder
+            .comment("Address of scrap from a failed run, after the prefix. {item} is the item's address word.")
+            .define("scrap", "scrap/{item}");
+        builder.pop();
+        SPEC = builder.build();
+    }
+
+    private MAConfig() {
+    }
+}
