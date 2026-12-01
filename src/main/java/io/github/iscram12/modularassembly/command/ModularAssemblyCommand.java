@@ -72,6 +72,21 @@ public final class ModularAssemblyCommand {
             return 1;
         }
 
+        // A finished product can also be the base of another recipe (a Precision Mechanism starts Let it Walk's
+        // Stabilization Module), so both are shown. A station knows which recipe an item came from and sends finished
+        // items to the output; only a start station starts new recipes.
+        int found = 0;
+        List<Producer> producedBy = producers(recipes, stack, source);
+        if (!producedBy.isEmpty()) {
+            String word = TokenIndex.item(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+            source.sendSuccess(() -> Component.empty()
+                .append(stack.getHoverName().copy().withStyle(ChatFormatting.WHITE))
+                .append(Component.literal(" is the product of " + producedBy.getFirst().id() + ". Finished items go to ")
+                    .withStyle(ChatFormatting.GRAY))
+                .append(address(resolver.outputAddress(word))), false);
+            found++;
+        }
+
         List<AssemblyStep> starts = StepReader.firstSteps(recipes, stack);
         if (!starts.isEmpty()) {
             source.sendSuccess(() -> Component.empty()
@@ -85,18 +100,10 @@ public final class ModularAssemblyCommand {
                     .append(result.getHoverName().copy().withStyle(ChatFormatting.WHITE)), false);
                 sendStep(source, "  First step: ", start.next(), resolver);
             }
-            return starts.size();
+            found += starts.size();
         }
-
-        List<Producer> producedBy = producers(recipes, stack, source);
-        if (!producedBy.isEmpty()) {
-            String word = TokenIndex.item(BuiltInRegistries.ITEM.getKey(stack.getItem()));
-            source.sendSuccess(() -> Component.empty()
-                .append(stack.getHoverName().copy().withStyle(ChatFormatting.WHITE))
-                .append(Component.literal(" is the product of " + producedBy.getFirst().id() + ". Finished items go to ")
-                    .withStyle(ChatFormatting.GRAY))
-                .append(address(resolver.outputAddress(word))), false);
-            return 1;
+        if (found > 0) {
+            return found;
         }
 
         source.sendFailure(Component.literal("This item is not part of any sequenced assembly recipe."));

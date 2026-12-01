@@ -17,6 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.material.Fluid;
+import net.neoforged.neoforge.common.crafting.CompoundIngredient;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.crafting.FluidIngredient;
 import net.neoforged.neoforge.fluids.crafting.SingleFluidIngredient;
@@ -92,6 +93,11 @@ public final class StepNamers {
     static String itemIngredientWord(Ingredient ingredient) {
         if (ingredient == null || ingredient.isEmpty()) {
             return null;
+        }
+        // A list of choices in JSON (Create's Track takes iron or zinc nuggets) is a compound ingredient: use its first choice.
+        if (ingredient.isCustom() && ingredient.getCustomIngredient() instanceof CompoundIngredient compound
+            && !compound.children().isEmpty()) {
+            return itemIngredientWord(compound.children().getFirst());
         }
         if (!ingredient.isCustom()) {
             Ingredient.Value[] values = ingredient.getValues();
