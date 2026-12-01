@@ -11,6 +11,7 @@ public final class MAConfig {
     public static final ModConfigSpec.EnumValue<AddressMode> ADDRESS_MODE;
     public static final ModConfigSpec.ConfigValue<String> OUTPUT_PATTERN;
     public static final ModConfigSpec.ConfigValue<String> SCRAP_PATTERN;
+    public static final ModConfigSpec.BooleanValue LOG_ROUTES;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -27,6 +28,11 @@ public final class MAConfig {
         SCRAP_PATTERN = builder
             .comment("Address of scrap from a failed run, after the prefix. {item} is the item's address word.")
             .define("scrap", "scrap/{item}");
+        builder.pop();
+        builder.comment("Help while the mod is being tested").push("debug");
+        LOG_ROUTES = builder
+            .comment("Write every package a station sends, and every item it leaves alone, to the log")
+            .define("logRoutes", true);
         builder.pop();
         SPEC = builder.build();
     }

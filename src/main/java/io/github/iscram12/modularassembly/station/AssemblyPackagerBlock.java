@@ -1,0 +1,106 @@
+// Create: Modular Assembly - the Assembly Packager block.
+// Written with the help of Claude, an AI assistant by Anthropic.
+package io.github.iscram12.modularassembly.station;
+
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.AllItems;
+import com.simibubi.create.content.logistics.box.PackageItem;
+import com.simibubi.create.content.logistics.packager.PackagerBlock;
+import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
+import io.github.iscram12.modularassembly.registry.MABlockEntityTypes;
+import java.util.List;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.StateDefinition.Builder;
+import net.minecraft.world.phys.BlockHitResult;
+
+/**
+ * A Packager that serves one assembly step. Click it with the step's item, a filled bucket or the machine to set the
+ * station; click with an empty hand to see what it is doing; sneak-click with an empty hand to clear it.
+ * Like Create's Repackager it has no stock link state: it is not part of the stock network.
+ */
+public class AssemblyPackagerBlock extends PackagerBlock {
+
+    public AssemblyPackagerBlock(Properties properties) {
+        super(properties);
+    }
+
+    @Override
+    public BlockEntityType<? extends PackagerBlockEntity> getBlockEntityType() {
+        return MABlockEntityTypes.ASSEMBLY_PACKAGER.get();
+    }
+
+    @Override
+    protected void createBlockStateDefinition(Builder<Block, BlockState> builder) {
+        builder.add(FACING, POWERED);
+    }
+
+    @Override
+    protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player,
+                                              InteractionHand hand, BlockHitResult hitResult) {
+        if (!(level.getBlockEntity(pos) instanceof AssemblyPackagerBlockEntity be)) {
+            return super.useItemOn(stack, state, level, pos, player, hand, hitResult);
+        }
+
+        if (stack.isEmpty()) {
+            if (player.isShiftKeyDown()) {
+                if (!level.isClientSide()) {
+                    be.setStationAddress("");
+                    player.displayClientMessage(Component.translatable("create_modular_assembly.station.cleared")
+                        .withStyle(ChatFormatting.GOLD), true);
+                }
+                return ItemInteractionResult.SUCCESS;
+            }
+            // An empty hand takes a waiting package, as on Create's Packager; otherwise it shows the station.
+            if (!be.heldBox.isEmpty() || be.animationTicks > 0) {
+                return super.useItemOn(stack, state, level, pos, player, hand, hitResult);
+            }
+            if (!level.isClientSide()) {
+                be.showStatus(player);
+            }
+            return ItemInteractionResult.SUCCESS;
+        }
+
+        if (PackageItem.isPackage(stack) || isCreateTool(stack)) {
+            return super.useItemOn(stack, state, level, pos, player, hand, hitResult);
+        }
+
+        if (!level.isClientSide()) {
+            assign(be, stack, player);
+        }
+        return ItemInteractionResult.SUCCESS;
+    }
+
+    private static boolean isCreateTool(ItemStack stack) {
+        return AllItems.WRENCH.isIn(stack) || AllBlocks.FACTORY_GAUGE.isIn(stack) || AllBlocks.STOCK_LINK.isIn(stack)
+            || AllBlocks.PACKAGE_FROGPORT.isIn(stack);
+    }
+
+    private static void assign(AssemblyPackagerBlockEntity be, ItemStack held, Player player) {
+        List<String> candidates = StationAssignment.candidates(be.getLevel().getRecipeManager(), held);
+        if (candidates.isEmpty()) {
+            player.displayClientMessage(Component.translatable("create_modular_assembly.station.no_step",
+                held.getHoverName()).withStyle(ChatFormatting.RED), true);
+            return;
+        }
+        // Each click moves on to the next step the item fits, so one item can pick any of them.
+        int current = candidates.indexOf(be.getStationAddress());
+        int index = (current + 1) % candidates.size();
+        String address = candidates.get(index);
+        be.setStationAddress(address);
+        Component shown = Component.literal(address).withStyle(ChatFormatting.GOLD);
+        player.displayClientMessage(candidates.size() == 1
+            ? Component.translatable("create_modular_assembly.station.set", shown)
+            : Component.translatable("create_modular_assembly.station.set_choice", shown, index + 1, candidates.size()),
+            true);
+    }
+}

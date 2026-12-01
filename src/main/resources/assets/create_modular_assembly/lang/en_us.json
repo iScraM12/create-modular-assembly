@@ -1,2 +1,15 @@
 {
+  "block.create_modular_assembly.assembly_packager": "Assembly Packager",
+  "create_modular_assembly.station.none": "No station set. Click with the step's item, a filled bucket, or the machine (Mechanical Press for pressing).",
+  "create_modular_assembly.station.status": "Station %s:",
+  "create_modular_assembly.station.no_inventory": "nothing to work on; place it against a Depot",
+  "create_modular_assembly.station.waiting": "%s is waiting for the machine",
+  "create_modular_assembly.station.sending": "sending %s to %s",
+  "create_modular_assembly.station.blocked": "%s is not part of an assembly here; take it off to free the station",
+  "create_modular_assembly.station.idle": "idle",
+  "create_modular_assembly.station.idle_sent": "idle, last sent to %s",
+  "create_modular_assembly.station.set": "Station set to %s",
+  "create_modular_assembly.station.set_choice": "Station set to %s (%s of %s; click again for the next)",
+  "create_modular_assembly.station.no_step": "No assembly step uses %s",
+  "create_modular_assembly.station.cleared": "Station cleared"
 }

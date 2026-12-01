@@ -4,9 +4,19 @@ A Create addon for Minecraft 1.21.1 (NeoForge) that splits sequenced assembly li
 
 An **Assembly Packager** at each station reads which step an incomplete item needs next and addresses its package to the station that does that step. Frogports, chain conveyors and train Postboxes carry it there. Stations can be shared between recipes, rearranged and spread across a base instead of one fixed belt per recipe.
 
-**Status:** early development (M1: step reading). Not playable yet; there is no block so far.
+**Status:** early development (M2: working station). Testable in creative; no crafting recipe or own model yet.
 
-## Commands (M1)
+## The Assembly Packager (M2)
+
+A station is a Depot with Create's machine for one step (a Deployer, Mechanical Press or Spout above it), an Assembly Packager facing away from the Depot, and a Frogport on top of the packager.
+
+- **Set the station:** click the packager with what the step uses: the item a Deployer step deploys (a Cogwheel), a filled bucket for a Spout step, or the Mechanical Press for pressing. If the item fits several steps, click again to cycle. A Frogport on top takes the station's address, also when it is placed later.
+- **Check it:** click with an empty hand to see the station address and what it is doing. Sneak-click with an empty hand clears it.
+- **How it works:** the packager unpacks the next package only when the Depot is empty, leaves the item there while the station's machine still has work on it (also for repeated steps, like the Sturdy Sheet's two presses), then packs it alone and addresses it to the station of its next step. Finished items go to the output address, failed ones to the scrap address.
+- **Starting a recipe:** base items (a Golden Sheet) stay at the station that does their first step. For now, put them on that Depot, or send them there with a normal Packager addressed to that station. A start station comes in M3.
+- **Not yet:** Cutting steps. Create's Mechanical Saw does not work on a Depot, so a cutting station needs its own layout (planned).
+
+## Commands
 
 - `/modularassembly next` shows the next step of the item in your main hand and the address its package would get, for example `assembly/deploying/cogwheel`. Click the address to copy it.
 - `/modularassembly recipes` lists every sequenced assembly recipe with the address of each step and of the finished item. The list is also written to the log.

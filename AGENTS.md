@@ -19,12 +19,13 @@ Guidance for AI agents working on Create: Modular Assembly.
 ## Decisions so far (from the design doc, 2026-12-01)
 
 - Automatic addresses `assembly/<step>/<ingredient>`; all lookups go through an `AddressResolver` so a manual table can be switched on later (`addressMode = automatic | table`). The table will live in an in-game **Address Book** item.
-- Assigning a station: click the packager with the step's item (a filled bucket for fluids). A screen with JEI drag and drop comes later.
+- Assigning a station: click the packager with the step's item (a filled bucket for fluids; the machine for steps without an ingredient, e.g. the Mechanical Press). Each click cycles through the steps the item fits. A screen with JEI drag and drop comes later.
 - A Frogport placed on an Assembly Packager takes the station's address automatically.
 - One item per package for now; a batch mode option later.
 - Output and scrap addresses: one global pattern in the config for v1, a per-station setting later.
 - Tags become their path with `/` replaced by `_` (`#c:nuggets/iron` -> `nuggets_iron`); nicer names later.
 - Depot-only stations for v1. Keep belt support in mind; it is probably only useful in table mode.
+- **Cutting does not work at a Depot** (checked in Create 6.0.10 sources, 2026-12-01): Depots run `BeltProcessingBehaviour` of the block two above (Press, Deployer, Spout), but the Mechanical Saw has none; it processes items inserted into its own inventory and pushes results out along the item's travel direction. A cutting station needs its own layout (packager feeding the saw, saw output into a Depot or funnel). Open for Marc.
 
 ## Building and testing
 
@@ -37,7 +38,16 @@ Guidance for AI agents working on Create: Modular Assembly.
 - To test, copy the jar into the `mods` folder of Marc's Freight & Flight test instance (`D:\006_Minecraft\Instances\...`, the folder name changes between pack versions) and ask Marc for a round in game. Read `logs/latest.log` and any crash report afterwards.
   - Deleting files there needs Marc's permission, so an older jar is moved to `_to_delete/` in the instance folder instead; Marc can empty it.
   - `mod_version` goes up with each milestone (M0 0.1.0, M1 0.2.0), so the log shows which build ran.
+- **Headless smoke test:** `./gradlew runServer` with `run/eula.txt` (`eula=true`) and `run/server.properties` containing `enable-rcon=true`, `rcon.password=test`, `rcon.port=25575`, `online-mode=false`. Once the log says "RCON running", run `python3 tools/rcon.py tools/smoke/m2-station.txt`; each `data get` has its expected result in the comment above it. Stations are set up with `/data merge` (`StationAddress`, `LastRecipe`), items placed on Depots via their `HeldItem` NBT, and a Hopper stands in for a Frogport. Recipe IDs in item data are the full IDs (`create:sequenced_assembly/sturdy_sheet`).
 - Stay on Create's public classes where possible (subclass `PackagerBlockEntity` rather than mixins). The Create version range is `[6.0.10,6.1)`.
+
+## How the station works (M2, 0.3.0)
+
+- `AssemblyPackagerBlock`/`AssemblyPackagerBlockEntity` subclass Create's Packager like Create's Repackager does (no `LINKED` state, own block entity type, Create's renderer and Flywheel visual). Registered through `CreateRegistrate`; blockstate, item model, loot table and pickaxe tag are hand-written resources reusing Create's packager models.
+- `unwrapBox` refuses unless the target inventory is completely empty; Frogports retry on their lazy tick. `attemptToSend` is a no-op (redstone and stock requests do nothing).
+- Every 4 ticks, when idle, `StationRouter` looks at each slot of the target inventory: incomplete item -> stay if its next step's address is the station's, else send there; base item -> stay if a recipe it starts begins here; otherwise, if it is in the result pool of the recipe last seen here (`LastRecipe`), send the main result to output and the rest to scrap; anything else is left alone (and blocks the station). One item per package.
+- `LastRecipe` is reset when a package is unpacked and when the inventory is empty, so scrap is only recognised for items made at this station.
+- Config `[debug] logRoutes` (default true while testing) logs every send and every blocking item.
 
 ## Milestones
 
