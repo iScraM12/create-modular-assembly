@@ -104,7 +104,18 @@ Guidance for AI agents working on Create: Modular Assembly.
 
 - Planned: **Ponder scenes** (station, start station, cutting station), **JEI drag and drop** into the station screen (step items and start recipes), **batch mode** (several items with the same next step in one package; Marc's reason: fewer packages and less Frogport croaking).
 - Not needed for now: output and scrap names per station (the book's per-book names are enough). The Address Book recipe Book + Cardboard stays.
-- Still open: the Postbox convenience (from M5), nicer tag names, per-recipe keys in the book (`create:precision_mechanism#2`), KubeJS binding for the route event. Cutting and belt stations are under discussion (Marc: they need more thought; no design yet).
+- Still open: the Postbox convenience (from M5), nicer tag names, per-recipe keys in the book (`create:precision_mechanism#2`), KubeJS binding for the route event.
+
+## The version after: line stations (Marc, 2026-12-01)
+
+Kept out of the next version on purpose: Marc wants fewer features per release so bugs are not overlooked. Design as discussed:
+
+- **Line station:** an entry packager puts items onto a line (a belt with Deployers, Presses or Spouts over it, Mechanical Saws in line with belts); an exit packager catches what comes out and routes it by the item's progress, like today's Saw exit (`StationRouter.Role.exit`). Machines over a belt only process items whose next step is theirs, so one belt can do several steps in a row.
+- **Catching items:** add Create's `DirectBeltInputBehaviour` to `AssemblyPackagerBlockEntity`. Checked in Create 6.0.10: `SawBlockEntity` (output loop around line 225) and `BeltInventory` (belt end, around lines 193 and 325) hand items to a `DirectBeltInputBehaviour` at the next position; Create's `PackagerBlockEntity` has none. Feeding a belt needs the entry's "target inventory must be empty" rule relaxed to "insert what the belt accepts".
+- **Addressing through the Address Book:** a Lines page names a line and ticks its steps; internally these are ordinary renames to the line name, so all packages for those steps reach the line's Frogport. Addresses decide where packages go; the line's machines decide what happens.
+- **Pairing by hand with the book:** arm the book on the line page, click the entry, then the exit (like linking a Frogport to a chain). The entry takes the line name as its address. The exit knows its entry: the entry keeps a list of items in flight (recipe, progress, choices); the exit takes from it (belts keep order; match by recipe if an item was picked off), restores the iron/zinc choice, and stops with a status when an item comes out with unchanged progress (empty Deployer) instead of sending it back in a loop.
+- Optional: when pairing, the book pre-ticks the steps of the machines found along the belt.
+- A plain cutting station (packager, Mechanical Saw, packager) keeps working without a book; the Depot between Saw and exit goes away. To test: a Saw spinning back toward a single packager might make a two-block cutting station.
 
 ## Milestones
 
