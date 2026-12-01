@@ -41,12 +41,12 @@ Guidance for AI agents working on Create: Modular Assembly.
 - **Headless smoke test:** `./gradlew runServer` with `run/eula.txt` (`eula=true`) and `run/server.properties` containing `enable-rcon=true`, `rcon.password=test`, `rcon.port=25575`, `online-mode=false`. Once the log says "RCON running", run `python3 tools/rcon.py tools/smoke/m2-station.txt`; each `data get` has its expected result in the comment above it. Stations are set up with `/data merge` (`StationAddress`, `LastRecipe`), items placed on Depots via their `HeldItem` NBT, and a Hopper stands in for a Frogport. Recipe IDs in item data are the full IDs (`create:sequenced_assembly/sturdy_sheet`).
 - Stay on Create's public classes where possible (subclass `PackagerBlockEntity` rather than mixins). The Create version range is `[6.0.10,6.1)`.
 
-## How the station works (M2, 0.3.0)
+## How the station works (M2, 0.3.2)
 
 - `AssemblyPackagerBlock`/`AssemblyPackagerBlockEntity` subclass Create's Packager like Create's Repackager does (no `LINKED` state, own block entity type, Create's renderer and Flywheel visual). Registered through `CreateRegistrate`; blockstate, item model, loot table and pickaxe tag are hand-written resources reusing Create's packager models.
 - `unwrapBox` refuses unless the target inventory is completely empty; Frogports retry on their lazy tick. `attemptToSend` is a no-op (redstone and stock requests do nothing).
-- Every 4 ticks, when idle, `StationRouter` looks at each slot of the target inventory: incomplete item -> stay if its next step's address is the station's, else send there; base item -> stay if a recipe it starts begins here; otherwise, if it is in the result pool of the recipe last seen here (`LastRecipe`), send the main result to output and the rest to scrap; anything else is left alone (and blocks the station). One item per package.
-- `LastRecipe` is reset when a package is unpacked and when the inventory is empty, so scrap is only recognised for items made at this station.
+- Every 4 ticks, when idle, `StationRouter` looks at each slot of the target inventory: incomplete item -> stay if its next step's address is the station's, else send there; base item -> stay if a recipe it starts begins here; otherwise, if it is in the result pool of the recipe last seen here (`LastRecipe`), send the main result to output and the rest to scrap; otherwise the main result of a recipe whose last step is this station still goes to output; anything else is left alone (and blocks the station). One item per package.
+- `LastRecipe` is set from the package contents the moment a package is unpacked (`StationRouter.recipeOnArrival`), because a fast Deployer can finish the last step during the 20-tick unpack animation, before the station looks again; 0.3.1 lost finished products that way. It is also updated while the packager animates, and cleared when the inventory is empty, so scrap is only recognised for items made at this station.
 - Config `[debug] logRoutes` (default true while testing) logs every send and every blocking item.
 
 ## Milestones

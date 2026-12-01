@@ -16,6 +16,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
 import org.jetbrains.annotations.Nullable;
 
@@ -27,6 +28,8 @@ import org.jetbrains.annotations.Nullable;
  * <li>A base item stays when a recipe it starts has its first step here; the machine will start it.</li>
  * <li>Anything else that came out of the recipe this station last worked on is finished: the recipe's main result goes
  * to the output address, any other result to the scrap address.</li>
+ * <li>Without that memory (an item put on the Depot by hand, or one finished before the station saw it), the main
+ * result of a recipe whose last step is done here still goes to the output address.</li>
  * <li>Everything else is left alone.</li>
  * </ol>
  * Rule 2 comes before rule 3 so that a stack of base items waiting at the first station is not mistaken for scrap.
@@ -89,6 +92,37 @@ public final class StationRouter {
                 }
             }
         }
+
+        for (RecipeHolder<SequencedAssemblyRecipe> holder : StepReader.all(recipes)) {
+            SequencedAssemblyRecipe recipe = holder.value();
+            if (recipe.getSequence().isEmpty() || !ItemStack.isSameItem(recipe.getResultItem(registries), stack)) {
+                continue;
+            }
+            if (resolver.stepAddress(StepNamers.name(recipe.getSequence().getLast())).equals(station)) {
+                String word = TokenIndex.item(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+                return new Route(Action.SEND, resolver.outputAddress(word), null);
+            }
+        }
         return Route.IGNORE;
+    }
+
+    /**
+     * The recipe an item arriving at this station belongs to: the recipe of an incomplete item, or the recipe a base
+     * item starts here. The station remembers it from the moment of unpacking, because a fast machine can finish the
+     * item before the station looks at it again.
+     */
+    @Nullable
+    public static ResourceLocation recipeOnArrival(RecipeManager recipes, String station, ItemStack stack) {
+        Optional<AssemblyStep> next = StepReader.next(recipes, stack);
+        if (next.isPresent()) {
+            return next.get().recipeId();
+        }
+        AddressResolver resolver = Addresses.current();
+        for (AssemblyStep first : StepReader.firstSteps(recipes, stack)) {
+            if (resolver.stepAddress(StepNamers.name(first.next())).equals(station)) {
+                return first.recipeId();
+            }
+        }
+        return null;
     }
 }

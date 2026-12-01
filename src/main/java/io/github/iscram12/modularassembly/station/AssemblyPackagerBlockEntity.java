@@ -28,6 +28,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.ItemStackHandler;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -96,16 +97,15 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
         if (level == null || level.isClientSide() || stationAddress.isEmpty()) {
             return;
         }
-        if (animationTicks != 0 || !heldBox.isEmpty() || !queuedExitingPackages.isEmpty()) {
-            return;
-        }
         if ((level.getGameTime() + worldPosition.hashCode()) % ROUTE_INTERVAL != 0) {
             return;
         }
-        route();
+        // While a package is moving in or out, the station only keeps track of the recipe in front of it.
+        boolean idle = animationTicks == 0 && heldBox.isEmpty() && queuedExitingPackages.isEmpty();
+        route(idle);
     }
 
-    private void route() {
+    private void route(boolean mayPack) {
         IItemHandler inventory = targetInventory.getInventory();
         if (inventory == null || inventory instanceof PackagerItemHandler) {
             return;
@@ -124,10 +124,12 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
                 setChanged();
             }
             if (route.action() == Action.IGNORE) {
-                noteIgnored(stack);
+                if (mayPack) {
+                    noteIgnored(stack);
+                }
                 continue;
             }
-            if (route.action() != Action.SEND || route.address() == null) {
+            if (!mayPack || route.action() != Action.SEND || route.address() == null) {
                 continue;
             }
             ItemStack item = inventory.extractItem(slot, 1, true);
@@ -138,7 +140,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
             send(item, route.address());
             return;
         }
-        if (empty && (lastRecipe != null || !lastIgnored.isEmpty())) {
+        if (mayPack && empty && (lastRecipe != null || !lastIgnored.isEmpty())) {
             lastRecipe = null;
             lastIgnored = ItemStack.EMPTY;
             setChanged();
@@ -177,11 +179,21 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
         if (inventory != null && !isEmpty(inventory)) {
             return false;
         }
+        ItemStackHandler contents = PackageItem.getContents(box);
         boolean unwrapped = super.unwrapBox(box, simulate);
         if (unwrapped && !simulate) {
-            // Whatever arrives now starts a new round; the recipe of the previous item no longer applies.
+            // Whatever arrives now starts a new round. Its recipe is noted right away: a fast machine can finish the
+            // item while the packager is still closing, and the finished product only tells output from scrap
+            // through this recipe.
             lastRecipe = null;
             lastIgnored = ItemStack.EMPTY;
+            for (int slot = 0; slot < contents.getSlots() && lastRecipe == null; slot++) {
+                ItemStack stack = contents.getStackInSlot(slot);
+                if (!stack.isEmpty()) {
+                    lastRecipe = StationRouter.recipeOnArrival(level.getRecipeManager(), stationAddress, stack);
+                }
+            }
+            setChanged();
         }
         return unwrapped;
     }

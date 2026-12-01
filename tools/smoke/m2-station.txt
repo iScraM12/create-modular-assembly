@@ -59,3 +59,30 @@ data merge block 16 200 0 {LastRecipe:"create:sequenced_assembly/precision_mecha
 #wait 2
 // expect output/precision_mechanism
 data get block 16 200 0 HeldBox
+// 6. A fast machine finishes the last step while the packager is still closing (0.3.1 left the product on the Depot).
+data remove block 16 200 0 HeldBox
+data remove block 16 200 0 LastRecipe
+data merge block 5 200 0 {HeldItem:{Item:{id:"create:incomplete_precision_mechanism",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/precision_mechanism",step:14,progress:0.93}}}}}
+#wait 2
+// expect a package addressed deploy/nuggets_iron at the Cogwheel station
+data get block 6 200 0 HeldBox
+setblock 16 201 0 minecraft:hopper[facing=down]
+data modify block 16 201 0 Items append from block 6 200 0 HeldBox
+data remove block 6 200 0 HeldBox
+#wait 0.6
+// expect the Hopper empty and the incomplete item on the Depot, the packager still closing
+data get block 16 201 0 Items
+data get block 15 200 0 HeldItem.Item.id
+// stand in for the Deployer and finish it at once (replace the item whole, as Create does)
+data modify block 15 200 0 HeldItem.Item set value {id:"create:precision_mechanism",count:1}
+#wait 3
+// expect assembly done: a package addressed output/precision_mechanism
+data get block 16 200 0 HeldBox
+// 7. A Precision Mechanism put on the iron nugget station's Depot by hand (no recipe remembered) still goes to output.
+data remove block 16 200 0 HeldBox
+data remove block 16 200 0 LastRecipe
+setblock 16 201 0 air
+data merge block 15 200 0 {HeldItem:{Item:{id:"create:precision_mechanism",count:1}}}
+#wait 2
+// expect output/precision_mechanism
+data get block 16 200 0 HeldBox
