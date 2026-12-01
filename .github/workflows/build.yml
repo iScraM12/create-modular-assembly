@@ -1,0 +1,81 @@
+# Create: Modular Assembly - builds the jar on every push.
+# Written with the help of Claude, an AI assistant by Anthropic.
+#
+# Besides the normal artifact, the result is pushed to two branches so that agents without
+# access to the Actions API can fetch it with plain git:
+#   builds      - the latest jar and BUILD.txt (the commit it was built from)
+#   build-logs  - build.log of the latest run, failed or not
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        id: build
+        run: |
+          set -o pipefail
+          ./gradlew build --stacktrace 2>&1 | tee build.log
+
+      - name: Keep the jar
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jar
+          path: build/libs/*.jar
+
+      - name: Push the log to the build-logs branch
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          set -e
+          sha=$(git rev-parse --short HEAD)
+          mkdir -p /tmp/logs
+          cp build.log /tmp/logs/build.log 2>/dev/null || echo "no build.log" > /tmp/logs/build.log
+          echo "commit ${sha} result ${{ steps.build.outcome }}" > /tmp/logs/RESULT.txt
+          cd /tmp/logs
+          git init -q -b build-logs
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Build log of ${sha}: ${{ steps.build.outcome }}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" build-logs
+
+      - name: Push the jar to the builds branch
+        if: success() && github.event_name != 'pull_request'
+        run: |
+          set -e
+          sha=$(git rev-parse --short HEAD)
+          mkdir -p /tmp/builds
+          for f in build/libs/*.jar; do
+            case "$f" in *-sources.jar) ;; *) cp "$f" /tmp/builds/ ;; esac
+          done
+          (echo "commit ${sha}"; ls /tmp/builds | grep '\.jar$') > /tmp/builds/BUILD.txt
+          cd /tmp/builds
+          git init -q -b builds
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Build of ${sha}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" builds
