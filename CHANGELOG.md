@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0 (beta)
+
+- **Batch mode:** a start station sends up to 9 base items per package (the package button in its screen). Every station works through the whole batch one item at a time and sends it on together, so far fewer packages travel. Finished items and scrap leave in separate packages.
+- Cutting stations keep batches together, and the packager behind the Mechanical Saw now keeps the iron/zinc choice of the items it sends on.
+
 ## 0.9.0 (beta) - first public release
 
 - **Assembly Packager** (Packager + Electron Tube): turns a Depot and one of Create's machines into a station for one sequenced assembly step and sends every item on to the station of its next step through Create's package network.

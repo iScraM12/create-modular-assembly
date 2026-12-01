@@ -1,0 +1,88 @@
+// Batch mode smoke test (0.10.0), run against ./gradlew runServer with RCON on (see AGENTS.md).
+// Written with the help of Claude, an AI assistant by Anthropic.
+// Needs the test datapack for part 4: copy tools/smoke/datapack/ma_smoke into run/world/datapacks/ before starting.
+datapack enable "file/ma_smoke"
+forceload add 48 -16 96 16
+// Start from a clean area: older tests left blocks around here.
+fill 48 198 -2 90 203 2 minecraft:air
+// 1. Start station with batches of 3 and 5 Golden Sheets: one package of 3, then, after a short wait, the last 2.
+setblock 50 200 0 minecraft:chest
+item replace block 50 200 0 container.0 with create:golden_sheet 5
+setblock 51 200 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 51 200 0 {StartRecipe:"create:sequenced_assembly/precision_mechanism",BatchSize:3}
+#wait 2
+// expect a package addressed deploy/cogwheel holding 3 Golden Sheets, and 2 left in the chest
+data get block 51 200 0 HeldBox
+data get block 50 200 0 Items
+data remove block 51 200 0 HeldBox
+#wait 2
+// expect no package yet (waiting for a full batch)
+data get block 51 200 0 HeldBox
+#wait 5
+// expect a package with the last 2 Golden Sheets and the chest empty
+data get block 51 200 0 HeldBox
+data get block 50 200 0 Items
+// 2. Pressing station with a powered Press gets a batch of 3 Sturdy Sheets after their lava step; each is pressed
+// twice, one at a time, and all 3 leave together for the output.
+setblock 60 200 0 create:depot
+setblock 61 200 0 create_modular_assembly:assembly_packager[facing=east]
+setblock 60 202 0 create:mechanical_press[facing=north]
+setblock 60 202 1 create:creative_motor[facing=north]
+data merge block 61 200 0 {StationAddress:"press"}
+setblock 61 201 0 minecraft:hopper[facing=down]
+data modify block 61 201 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/sturdy_sheet",step:1,progress:0.333}}},slot:0},{item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/sturdy_sheet",step:1,progress:0.333}}},slot:1},{item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/sturdy_sheet",step:1,progress:0.333}}},slot:2}],"create:package_address":"press"}}
+#wait 3
+// expect the Hopper empty, one sheet on the Depot, two in the queue
+data get block 61 201 0 Items
+data get block 60 200 0 HeldItem.Item.id
+data get block 61 200 0 Queue
+// a second package must wait while the batch is worked through
+data modify block 61 201 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:1b,components:{"create:package_contents":[{item:{id:"minecraft:iron_ingot",count:1},slot:0}],"create:package_address":"press"}}
+#wait 40
+// expect one package addressed output/sturdy_sheet holding 3 Sturdy Sheets (one slot, count 3), and the second
+// package still in the Hopper (the station takes it once the first batch has left)
+data get block 61 200 0 HeldBox
+data get block 61 201 0 Items
+data remove block 61 201 0 Items
+data remove block 61 200 0 HeldBox
+// 3. The last step of a batch of 3 Precision Mechanisms, with no Deployer: the test stands in for it. Two become the
+// product and one scrap, so two packages leave: output with 2, then scrap with 1.
+setblock 70 200 0 create:depot
+setblock 71 200 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 71 200 0 {StationAddress:"deploy/nuggets_iron"}
+setblock 71 201 0 minecraft:hopper[facing=down]
+data modify block 71 201 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"create:incomplete_precision_mechanism",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/precision_mechanism",step:14,progress:0.93}}},slot:0},{item:{id:"create:incomplete_precision_mechanism",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/precision_mechanism",step:14,progress:0.93}}},slot:1},{item:{id:"create:incomplete_precision_mechanism",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/precision_mechanism",step:14,progress:0.93}}},slot:2}],"create:package_address":"deploy/nuggets_iron"}}
+#wait 2
+data modify block 70 200 0 HeldItem.Item set value {id:"create:precision_mechanism",count:1}
+#wait 1
+data modify block 70 200 0 HeldItem.Item set value {id:"create:golden_sheet",count:1}
+#wait 1
+// no package before the batch is through
+data get block 71 200 0 HeldBox
+data modify block 70 200 0 HeldItem.Item set value {id:"create:precision_mechanism",count:1}
+#wait 2
+// expect output/precision_mechanism holding 2 Precision Mechanisms
+data get block 71 200 0 HeldBox
+data remove block 71 200 0 HeldBox
+#wait 2
+// expect scrap/golden_sheet holding 1 Golden Sheet, and the station empty again
+data get block 71 200 0 HeldBox
+data get block 71 200 0 Outgoing
+// 4. Cutting station: A takes a batch of 3 Iron Ingots for cut_cut_press with a choice on the package and puts them
+// into the Saw one by one; B behind the Saw collects all 3 and sends them back to cut in one package, with the choice.
+setblock 81 200 0 create:mechanical_saw[facing=up,axis_along_first=false]
+setblock 81 200 -1 create:creative_motor[facing=south]
+setblock 80 200 0 create_modular_assembly:assembly_packager[facing=west]
+setblock 82 200 0 create:depot
+setblock 83 200 0 create_modular_assembly:assembly_packager[facing=east]
+setblock 80 201 0 minecraft:hopper[facing=down]
+data merge block 80 200 0 {StationAddress:"cut"}
+#wait 1
+data modify block 80 201 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"minecraft:iron_ingot",count:3},slot:0}],"create:package_address":"cut","create_modular_assembly:choices":["nuggets_zinc"]}}
+#wait 4
+// expect B waiting for the rest of the batch: Expected with Remaining 2 or 3, choices nuggets_zinc
+data get block 83 200 0 Expected
+#wait 30
+// expect one package at B addressed cut with 3 incomplete items and the choices component, Expected gone
+data get block 83 200 0 HeldBox
+data get block 83 200 0 Expected

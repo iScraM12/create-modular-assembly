@@ -6,14 +6,15 @@
 #   builds      - the latest jar and BUILD.txt (the commit it was built from)
 #   build-logs  - build.log of the latest run, failed or not
 #
-# On a push to main whose mod_version in gradle.properties has no vX.Y.Z tag yet, the
+# Work on the next version happens on the next branch: it is built (and its jar pushed to the builds branch) but
+# never released. On a push to main whose mod_version in gradle.properties has no vX.Y.Z tag yet, the
 # release job tags the commit and publishes a GitHub release with the jar of this run and
 # the version's CHANGELOG.md entry (tools/release/notes.py). Betas become pre-releases.
 name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   pull_request:
   workflow_dispatch:
 

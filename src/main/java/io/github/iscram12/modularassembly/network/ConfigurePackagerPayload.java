@@ -23,10 +23,11 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
- * Sets an Assembly Packager's role: a station for {@code station}, or a start station for {@code startRecipe}.
+ * Sets an Assembly Packager's role: a station for {@code station}, or a start station for {@code startRecipe} that
+ * sends {@code batchSize} base items per package.
  */
 public record ConfigurePackagerPayload(BlockPos pos, String station, Optional<ResourceLocation> startRecipe,
-                                       List<String> startChoices) implements CustomPacketPayload {
+                                       List<String> startChoices, int batchSize) implements CustomPacketPayload {
 
     private static final int MAX_CHOICES = 8;
 
@@ -38,6 +39,7 @@ public record ConfigurePackagerPayload(BlockPos pos, String station, Optional<Re
         ByteBufCodecs.stringUtf8(128), ConfigurePackagerPayload::station,
         ByteBufCodecs.optional(ResourceLocation.STREAM_CODEC), ConfigurePackagerPayload::startRecipe,
         ByteBufCodecs.stringUtf8(128).apply(ByteBufCodecs.list(MAX_CHOICES)), ConfigurePackagerPayload::startChoices,
+        ByteBufCodecs.VAR_INT, ConfigurePackagerPayload::batchSize,
         ConfigurePackagerPayload::new);
 
     /** Keeps only ingredient words the recipe's steps really offer as choices. */
@@ -75,7 +77,9 @@ public record ConfigurePackagerPayload(BlockPos pos, String station, Optional<Re
                 .map(holder -> holder.value() instanceof SequencedAssemblyRecipe sequenced ? sequenced : null)
                 .orElse(null);
             ResourceLocation start = recipe != null ? payload.startRecipe().get() : null;
-            be.configure(payload.station(), start, recipe != null ? validChoices(recipe, payload.startChoices()) : List.of());
+            // configure() keeps the batch size between 1 and a package's slots.
+            be.configure(payload.station(), start, recipe != null ? validChoices(recipe, payload.startChoices()) : List.of(),
+                payload.batchSize());
         });
     }
 }

@@ -28,7 +28,7 @@
   "create_modular_assembly.screen.mode_station": "Station",
   "create_modular_assembly.screen.mode_station_hint": "Pick the step this packager serves. Its Frogport takes the address.",
   "create_modular_assembly.screen.mode_start": "Start station",
-  "create_modular_assembly.screen.mode_start_hint": "Pick a recipe. The packager sends base items from the chest or vault behind it to the recipe's first step, about one a second. Redstone pauses it.",
+  "create_modular_assembly.screen.mode_start_hint": "Pick a recipe. The packager sends base items from the chest or vault behind it to the recipe's first step, about one package a second. Redstone pauses it.",
   "create_modular_assembly.screen.click_station": "Click to make this the station's step",
   "create_modular_assembly.screen.click_start": "Click to start this recipe here",
   "create_modular_assembly.screen.click_clear": "Click again to clear",
@@ -64,5 +64,14 @@
   "create_modular_assembly.book.tooltip_unknown": "Other items go to %s",
   "create_modular_assembly.screen.choice": "Uses %s",
   "create_modular_assembly.screen.choice_hint": "Click to switch: ",
-  "create_modular_assembly.goggles.choices": "Uses %s"
+  "create_modular_assembly.goggles.choices": "Uses %s",
+  "create_modular_assembly.station.count": "%s x %s",
+  "create_modular_assembly.station.queued": "%s, %s more in this batch",
+  "create_modular_assembly.station.refused": "The machine does not take %s",
+  "create_modular_assembly.station.saw_batch": "waiting for %s more from the Saw",
+  "create_modular_assembly.start.sending_batch": "%s %s left, sending %s per package to %s",
+  "create_modular_assembly.start.filling": "%s of %s %s ready, waiting a moment for a full batch",
+  "create_modular_assembly.goggles.batch": "Sends %s per package",
+  "create_modular_assembly.screen.batch": "Batch size: %s",
+  "create_modular_assembly.screen.batch_hint": "Base items per package, up to 9 (a package's slots). Every station works through the whole batch and sends it on together, so fewer packages travel. Click for more, right-click for fewer."
 }
