@@ -61,6 +61,12 @@ Guidance for AI agents working on Create: Modular Assembly.
 - **Look:** own models in `models/block/assembly_packager/` inherit Create's packager models and only replace texture `#0` (the top frame and inner walls) with `assembly_packager_frame.png`, painted from scratch by `tools/textures/paint_frame.py`. Create's license is a custom one ("LicenseRef-Create-Mod-License"), so no Create texture is copied or recoloured. The sides use texture `#2` (Create's side panels with the redstone lights), so from the side the block still looks like Create's; brass side panels would need new `#2`/`#5` textures painted the same way.
 - Smoke test `tools/smoke/m3-start.txt` (start, redstone pause, resume, no unpacking).
 
+## Design pass (later)
+
+- **Hatch with an Electron Tube** (Marc's wish, 2026-12-01): show the Electron Tube that went into the recipe on the hatch, e.g. a glowing rose-quartz lens in the iris, open and closed. Create picks the hatch in `PackagerRenderer.getHatchModel` (shared with `PackagerVisual`), so this needs our own partial models (Flywheel `PartialModel.of`), textures painted from scratch, and our own renderer and visual (subclasses or small copies) registered instead of Create's.
+- **Brass side panels:** new textures for `#2`/`#5` painted the same way, with the redstone lights.
+- **Screen:** a look of its own instead of Create's Frogport window.
+
 ## Milestones
 
-M0 repo and build · M1 step reading and automatic names (`/modularassembly next`) · M2 working station (passed 2026-12-01: Precision Mechanisms through three Deployer stations with 0.3.2, the Engine Assembly through the cutting and press stations with 0.3.3; 0.3.4 fixes Frogport naming) · M3 playable (start station, recipe selector, goggles, recipe, model; 0.4.0 in test) · M4 hooks (datapack step types, Java API, route event, table mode) · M5 ships, trains, release.
+M0 repo and build · M1 step reading and automatic names (`/modularassembly next`) · M2 working station (passed 2026-12-01: Precision Mechanisms through three Deployer stations with 0.3.2, the Engine Assembly through the cutting and press stations with 0.3.3; 0.3.4 fixes Frogport naming) · M3 playable (passed 2026-12-01 with 0.4.1: start station, screen, goggles, recipe, brass frame) · M4 hooks (datapack step types, Java API, route event, table mode) · M5 ships, trains, release.
