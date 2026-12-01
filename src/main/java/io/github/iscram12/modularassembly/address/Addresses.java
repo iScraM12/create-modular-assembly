@@ -12,11 +12,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class Addresses {
     private static final AtomicBoolean TABLE_WARNED = new AtomicBoolean();
 
-    /** {@code <prefix>/<step>/<ingredient>}, {@code <prefix>/output/<item>} and {@code <prefix>/scrap/<item>}. */
+    /**
+     * {@code <step>/<ingredient>}, {@code output/<item>} and {@code scrap/<item>}, each after the configured prefix
+     * (empty by default). Step addresses are shortened to fit Create's 25-character address fields, because a
+     * station's Frogport has to hold them exactly. Output and scrap addresses stay whole and readable: packages carry
+     * any length, and the Frogports that collect them use wildcards such as {@code output/*}.
+     */
     public static final AddressResolver AUTOMATIC = new AddressResolver() {
         @Override
         public String stepAddress(StepKey key) {
-            return Tokens.join(prefix(), key.step(), key.ingredient());
+            return Tokens.fit(Tokens.join(prefix(), key.step(), key.ingredient()));
         }
 
         @Override

@@ -17,16 +17,17 @@ public final class MAConfig {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         builder.comment("How packages of incomplete items are addressed").push("addresses");
         ADDRESS_PREFIX = builder
-            .comment("First part of every address, for example assembly/deploying/cogwheel")
-            .define("prefix", "assembly");
+            .comment("Optional first part of every address, for example \"ma\" gives ma/deploy/cogwheel. Empty by default:",
+                "Create's address fields hold only 25 characters, and longer addresses get shortened.")
+            .define("prefix", "");
         ADDRESS_MODE = builder
             .comment("AUTOMATIC builds addresses from the step. TABLE is reserved for the Address Book and not implemented yet; it behaves like AUTOMATIC.")
             .defineEnum("mode", AddressMode.AUTOMATIC);
         OUTPUT_PATTERN = builder
-            .comment("Address of finished items, after the prefix. {item} is the item's address word.")
+            .comment("Address of finished items, after the prefix. {item} is the item's address word. A Frogport set to output/* collects them all.")
             .define("output", "output/{item}");
         SCRAP_PATTERN = builder
-            .comment("Address of scrap from a failed run, after the prefix. {item} is the item's address word.")
+            .comment("Address of scrap from a failed run, after the prefix. {item} is the item's address word. A Frogport set to scrap/* collects it all.")
             .define("scrap", "scrap/{item}");
         builder.pop();
         builder.comment("Help while the mod is being tested").push("debug");

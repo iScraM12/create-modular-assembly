@@ -40,7 +40,7 @@ public final class TokenIndex {
         if (recipeTypes == null) {
             recipeTypes = index(BuiltInRegistries.RECIPE_TYPE);
         }
-        return token(id, recipeTypes);
+        return Tokens.stepWord(id.getNamespace(), id.getPath(), recipeTypes.get(id.getPath()));
     }
 
     public static String tag(TagKey<?> tag) {

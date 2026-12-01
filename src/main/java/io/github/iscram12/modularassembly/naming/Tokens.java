@@ -18,12 +18,26 @@ import java.util.TreeSet;
  *       name in front ({@code othermod_cogwheel}).</li>
  *   <li>A tag becomes its path with {@code /} replaced by {@code _}; tags outside the common namespaces get their
  *       namespace in front.</li>
+ *   <li>Create's own step types get short words ({@code deploy}, {@code press}, {@code fill}, {@code cut}); other
+ *       step types use their recipe type's name like any other id.</li>
  *   <li>Everything is lowercase and limited to {@code a-z 0-9 _ - .}.</li>
+ *   <li>A whole address is at most {@value #MAX_ADDRESS_LENGTH} characters, because that is all Create's address
+ *       fields (Frogport, Postbox, Stock Keeper) hold; see {@link #fit(String)}.</li>
  * </ul>
  */
 public final class Tokens {
     /** Namespaces whose ids keep their plain path, in order of precedence when two of them share a path. */
     private static final String[] PLAIN_OWNERS = {"minecraft", "create"};
+
+    /** Create's address fields (Frogport, Postbox, Stock Keeper, requesters) hold at most this many characters. */
+    public static final int MAX_ADDRESS_LENGTH = 25;
+
+    /** Short step words for Create's own step types; every other step type keeps its recipe type's name. */
+    private static final Map<String, String> SHORT_STEP_WORDS = Map.of(
+        "create:deploying", "deploy",
+        "create:pressing", "press",
+        "create:filling", "fill",
+        "create:cutting", "cut");
 
     /** Tag namespaces that are shared by everyone, so their tags never need a prefix. */
     private static final Set<String> COMMON_TAG_NAMESPACES = Set.of("c", "minecraft", "create", "neoforge", "forge");
@@ -47,6 +61,28 @@ public final class Tokens {
             }
         }
         return sanitize(namespace + "_" + path);
+    }
+
+    /** The step word for a recipe type id: a short word for Create's own types, otherwise like {@link #idToken}. */
+    public static String stepWord(String namespace, String path, Collection<String> namespaces) {
+        String shortWord = SHORT_STEP_WORDS.get(namespace + ":" + path);
+        return shortWord != null ? shortWord : idToken(namespace, path, namespaces);
+    }
+
+    /**
+     * Makes an address fit Create's address fields. A longer one keeps its first characters and ends in {@code ~} and
+     * a two-character hash of the full address, so two long addresses with the same start stay apart, and the result
+     * can still be typed into a Frogport. {@code ~} has no meaning in Create's address wildcards.
+     */
+    public static String fit(String address) {
+        if (address.length() <= MAX_ADDRESS_LENGTH) {
+            return address;
+        }
+        String hash = Integer.toString(Math.floorMod(address.hashCode(), 36 * 36), 36);
+        if (hash.length() < 2) {
+            hash = "0" + hash;
+        }
+        return address.substring(0, MAX_ADDRESS_LENGTH - 3) + "~" + hash;
     }
 
     /** The address word for a tag, for example {@code c:nuggets/iron} becomes {@code nuggets_iron}. */

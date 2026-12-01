@@ -18,7 +18,7 @@ Guidance for AI agents working on Create: Modular Assembly.
 
 ## Decisions so far (from the design doc, 2026-12-01)
 
-- Automatic addresses `assembly/<step>/<ingredient>`; all lookups go through an `AddressResolver` so a manual table can be switched on later (`addressMode = automatic | table`). The table will live in an in-game **Address Book** item.
+- Automatic addresses `<step>/<ingredient>` with short words for Create's steps (`deploy/cogwheel`, `fill/lava`, `press`, `cut`), finished items `output/<item>`, scrap `scrap/<item>`; no prefix by default (config). **Create's address fields hold 25 characters** (Frogport/Postbox screen and `AddressEditBox`; the Frogport screen saves its cut text on close), so step addresses are capped at 25 by `Tokens.fit` (cut + `~` + 2-char hash). Output/scrap addresses stay whole and are collected with wildcards (`output/*`). Decided by Marc 2026-12-01 after the first M2 test, replacing `assembly/<step>/<ingredient>`. All lookups go through an `AddressResolver` so a manual table can be switched on later (`addressMode = automatic | table`). The table will live in an in-game **Address Book** item.
 - Assigning a station: click the packager with the step's item (a filled bucket for fluids; the machine for steps without an ingredient, e.g. the Mechanical Press). Each click cycles through the steps the item fits. A screen with JEI drag and drop comes later.
 - A Frogport placed on an Assembly Packager takes the station's address automatically.
 - One item per package for now; a batch mode option later.

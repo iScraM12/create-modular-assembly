@@ -2,28 +2,30 @@
 // Written with the help of Claude, an AI assistant by Anthropic.
 // Lines starting with // are skipped; "#wait N" sleeps N seconds. Check each "data get" against the comment above it.
 forceload add -16 -16 16 16
+// Addresses as the mod builds them (every step address fits Create's 25-character fields)
+modularassembly recipes
 // 1. Pressing station with a powered Press: a Sturdy Sheet after its lava step is pressed twice, then leaves for the output.
 setblock 0 200 0 create:depot
 setblock 1 200 0 create_modular_assembly:assembly_packager[facing=east]
 setblock 0 202 0 create:mechanical_press[facing=north]
 setblock 0 202 1 create:creative_motor[facing=north]
-data merge block 1 200 0 {StationAddress:"assembly/pressing"}
+data merge block 1 200 0 {StationAddress:"press"}
 data merge block 0 200 0 {HeldItem:{Item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/sturdy_sheet",step:1,progress:0.333}}}}}
 #wait 14
-// expect a package addressed assembly/output/sturdy_sheet
+// expect a package addressed output/sturdy_sheet
 data get block 1 200 0 HeldBox
 // 2. Cogwheel station: an incomplete Precision Mechanism after its Cogwheel step leaves for the Large Cogwheel station.
 setblock 5 200 0 create:depot
 setblock 6 200 0 create_modular_assembly:assembly_packager[facing=east]
-data merge block 6 200 0 {StationAddress:"assembly/deploying/cogwheel"}
+data merge block 6 200 0 {StationAddress:"deploy/cogwheel"}
 data merge block 5 200 0 {HeldItem:{Item:{id:"create:incomplete_precision_mechanism",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/precision_mechanism",step:1,progress:0.07}}}}}
 #wait 2
-// expect a package addressed assembly/deploying/large_cogwheel
+// expect a package addressed deploy/large_cogwheel
 data get block 6 200 0 HeldBox
 // 3. Large Cogwheel station with a Hopper on top in place of a Frogport; its Depot holds Stone, so the package must wait.
 setblock 10 200 0 create:depot
 setblock 11 200 0 create_modular_assembly:assembly_packager[facing=east]
-data merge block 11 200 0 {StationAddress:"assembly/deploying/large_cogwheel"}
+data merge block 11 200 0 {StationAddress:"deploy/large_cogwheel"}
 data merge block 10 200 0 {HeldItem:{Item:{id:"minecraft:stone",count:1}}}
 setblock 11 201 0 minecraft:hopper[facing=down]
 data modify block 11 201 0 Items append from block 6 200 0 HeldBox
@@ -45,15 +47,15 @@ data get block 6 200 0 HeldBox
 // 5. Iron nugget station after a Precision Mechanism's last step: scrap goes to scrap, the product to output.
 setblock 15 200 0 create:depot
 setblock 16 200 0 create_modular_assembly:assembly_packager[facing=east]
-data merge block 16 200 0 {StationAddress:"assembly/deploying/nuggets_iron"}
+data merge block 16 200 0 {StationAddress:"deploy/nuggets_iron"}
 data merge block 15 200 0 {HeldItem:{Item:{id:"create:golden_sheet",count:1}}}
 data merge block 16 200 0 {LastRecipe:"create:sequenced_assembly/precision_mechanism"}
 #wait 2
-// expect assembly/scrap/golden_sheet
+// expect scrap/golden_sheet
 data get block 16 200 0 HeldBox
 data remove block 16 200 0 HeldBox
 data merge block 15 200 0 {HeldItem:{Item:{id:"create:precision_mechanism",count:1}}}
 data merge block 16 200 0 {LastRecipe:"create:sequenced_assembly/precision_mechanism"}
 #wait 2
-// expect assembly/output/precision_mechanism
+// expect output/precision_mechanism
 data get block 16 200 0 HeldBox

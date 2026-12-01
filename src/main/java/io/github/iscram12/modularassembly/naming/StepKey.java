@@ -5,8 +5,8 @@ package io.github.iscram12.modularassembly.naming;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * What a step does, in address words: {@code deploying} + {@code cogwheel}, or {@code pressing} with no ingredient.
- * The resolver turns it into an address such as {@code assembly/deploying/cogwheel}.
+ * What a step does, in address words: {@code deploy} + {@code cogwheel}, or {@code press} with no ingredient.
+ * The resolver turns it into an address such as {@code deploy/cogwheel}.
  */
 public record StepKey(String step, @Nullable String ingredient) {
     public StepKey {
@@ -14,7 +14,7 @@ public record StepKey(String step, @Nullable String ingredient) {
         ingredient = ingredient == null || ingredient.isBlank() ? null : Tokens.sanitize(ingredient);
     }
 
-    /** {@code deploying/cogwheel}, or {@code pressing} when the step uses no ingredient. */
+    /** {@code deploy/cogwheel}, or {@code press} when the step uses no ingredient. */
     public String path() {
         return ingredient == null ? step : step + "/" + ingredient;
     }

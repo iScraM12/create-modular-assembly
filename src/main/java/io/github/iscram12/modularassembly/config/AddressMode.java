@@ -3,7 +3,7 @@
 package io.github.iscram12.modularassembly.config;
 
 public enum AddressMode {
-    /** Addresses are built from the step: assembly/deploying/cogwheel. */
+    /** Addresses are built from the step: deploy/cogwheel. */
     AUTOMATIC,
     /** Reserved: a manual table (the Address Book) renames steps. Not implemented yet; behaves like AUTOMATIC. */
     TABLE

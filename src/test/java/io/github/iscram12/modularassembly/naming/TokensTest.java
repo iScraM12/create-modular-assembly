@@ -3,6 +3,7 @@
 package io.github.iscram12.modularassembly.naming;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,36 @@ class TokensTest {
         assertEquals("assembly/deploying/cogwheel", Tokens.join("assembly", "deploying", "cogwheel"));
         assertEquals("assembly/pressing", Tokens.join("assembly", "pressing", null));
         assertEquals("pressing", Tokens.join("", "pressing"));
+    }
+
+    @Test
+    void createStepTypesGetShortWords() {
+        assertEquals("deploy", Tokens.stepWord("create", "deploying", Set.of("create")));
+        assertEquals("press", Tokens.stepWord("create", "pressing", Set.of("create")));
+        assertEquals("fill", Tokens.stepWord("create", "filling", Set.of("create")));
+        assertEquals("cut", Tokens.stepWord("create", "cutting", Set.of("create")));
+        // Other mods' step types keep their name.
+        assertEquals("printing", Tokens.stepWord("create_enchantment_industry", "printing", Set.of("create_enchantment_industry")));
+        assertEquals("sliceanddice_cutting", Tokens.stepWord("sliceanddice", "cutting", Set.of("create", "sliceanddice")));
+    }
+
+    @Test
+    void stepAddressesInThePackFitUnchanged() {
+        for (String address : List.of("deploy/cogwheel", "deploy/large_cogwheel", "deploy/nuggets_klaxium", "fill/lava",
+            "press", "cut", "deploy/andesite_alloy", "deploy/nuggets_copper")) {
+            assertEquals(address, Tokens.fit(address));
+        }
+    }
+
+    @Test
+    void longAddressesAreShortenedAndStayApart() {
+        String first = Tokens.fit("output/loconautics_industrial_iron_sheet");
+        String second = Tokens.fit("output/loconautics_industrial_iron_plate");
+        assertEquals(Tokens.MAX_ADDRESS_LENGTH, first.length());
+        assertEquals("output/loconautics_ind~", first.substring(0, 23));
+        assertNotEquals(first, second);
+        assertEquals(first, Tokens.fit("output/loconautics_industrial_iron_sheet"));
+        assertEquals("output/precision_mecha", Tokens.fit("output/precision_mechanism").substring(0, 22));
     }
 
     @Test

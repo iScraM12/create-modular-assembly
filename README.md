@@ -18,12 +18,16 @@ A station is a Depot with Create's machine for one step (a Deployer, Mechanical 
 
 ## Commands
 
-- `/modularassembly next` shows the next step of the item in your main hand and the address its package would get, for example `assembly/deploying/cogwheel`. Click the address to copy it.
+- `/modularassembly next` shows the next step of the item in your main hand and the address its package would get, for example `deploy/cogwheel`. Click the address to copy it.
 - `/modularassembly recipes` lists every sequenced assembly recipe with the address of each step and of the finished item. The list is also written to the log.
 
 ## Addresses
 
-`<prefix>/<step>/<ingredient>`: the step word is the recipe type (`deploying`, `pressing`, `filling`, `cutting`, or another mod's step type), the ingredient word is the item, fluid or tag the step uses. Finished items go to `<prefix>/output/<item>`, scrap to `<prefix>/scrap/<item>`. The prefix (`assembly`) and both patterns are in `config/create_modular_assembly-server.toml`.
+`<step>/<ingredient>`, for example `deploy/cogwheel`, `deploy/large_cogwheel`, `fill/lava` or `press`. Create's own steps are `deploy`, `press`, `fill` and `cut`; other mods' step types use their recipe type's name. The ingredient word is the item, fluid or tag the step uses (a tag such as `c:nuggets/iron` becomes `nuggets_iron`).
+
+Finished items go to `output/<item>`, scrap to `scrap/<item>`. A Frogport at your storage set to `output/*` collects every finished product, one set to `scrap/*` all scrap.
+
+Create's address fields (Frogport, Postbox, Stock Keeper) hold only 25 characters, so every step address is kept within 25. A longer one is cut and ends in `~` and two characters that keep it unique. Output and scrap addresses stay whole; collect them with wildcards. An optional prefix and both patterns are in `config/create_modular_assembly-server.toml`.
 
 ## Requirements
 
