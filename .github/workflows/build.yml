@@ -1,10 +1,14 @@
-# Create: Modular Assembly - builds the jar on every push.
+# Create: Modular Assembly - builds the jar on every push and releases new versions.
 # Written with the help of Claude, an AI assistant by Anthropic.
 #
 # Besides the normal artifact, the result is pushed to two branches so that agents without
 # access to the Actions API can fetch it with plain git:
 #   builds      - the latest jar and BUILD.txt (the commit it was built from)
 #   build-logs  - build.log of the latest run, failed or not
+#
+# On a push to main whose mod_version in gradle.properties has no vX.Y.Z tag yet, the
+# release job tags the commit and publishes a GitHub release with the jar of this run and
+# the version's CHANGELOG.md entry (tools/release/notes.py). Betas become pre-releases.
 name: Build
 
 on:
@@ -79,3 +83,45 @@ jobs:
           git add -A
           git commit -q -m "Build of ${sha}"
           git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" builds
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Is the version new?
+        id: version
+        run: |
+          ver=$(sed -n 's/^mod_version=//p' gradle.properties | tr -d '\r')
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v${ver}" > /dev/null; then
+            echo "Tag v${ver} exists, nothing to release."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.new == 'true'
+        with:
+          name: jar
+          path: jars
+
+      - name: Tag and release
+        if: steps.version.outputs.new == 'true'
+        run: |
+          set -e
+          ver="${{ steps.version.outputs.version }}"
+          pre=$(python3 tools/release/notes.py "${ver}" notes.md)
+          jar=$(ls jars/*.jar | grep -v -- '-sources\.jar$' | head -n 1)
+          md5sum "${jar}"
+          flags=()
+          if [ "${pre}" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "v${ver}" "${jar}" --target "${GITHUB_SHA}" \
+            --title "Create: Modular Assembly ${ver}" --notes-file notes.md "${flags[@]}"
