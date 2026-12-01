@@ -30,7 +30,8 @@
         {
           "id": "create:incomplete_track"
         }
-      ]
+      ],
+      "sound": "minecraft:item.book.page_turn"
     },
     {
       "type": "create:pressing",
