@@ -5,8 +5,7 @@ package io.github.iscram12.modularassembly.address;
 import io.github.iscram12.modularassembly.naming.StepKey;
 
 /**
- * Every address lookup goes through a resolver, so the automatic scheme can later be replaced or overridden by the
- * manual table (the Address Book) without touching the rest of the mod.
+ * Every address lookup goes through a resolver: the automatic scheme, or an Address Book's version of it.
  */
 public interface AddressResolver {
     String stepAddress(StepKey key);
@@ -14,4 +13,9 @@ public interface AddressResolver {
     String outputAddress(String itemWord);
 
     String scrapAddress(String itemWord);
+
+    /** A step's address here, given its automatic address. Stations store the automatic one and ask this. */
+    default String fromAutomatic(String automaticStepAddress) {
+        return automaticStepAddress;
+    }
 }

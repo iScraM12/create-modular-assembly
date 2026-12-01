@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "minecraft:book"
+    },
+    {
+      "item": "create:cardboard"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "create_modular_assembly:address_book"
+  }
+}

@@ -11,6 +11,8 @@ import com.simibubi.create.foundation.gui.widget.IconButton;
 import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.address.Addresses;
 import io.github.iscram12.modularassembly.naming.StepNamers;
+import io.github.iscram12.modularassembly.naming.StepTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
 import io.github.iscram12.modularassembly.network.ConfigurePackagerPayload;
 import io.github.iscram12.modularassembly.station.AssemblyPackagerBlockEntity;
 import io.github.iscram12.modularassembly.step.StepReader;
@@ -142,7 +144,8 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         }
         RecipeManager recipeManager = minecraft.level.getRecipeManager();
         HolderLookup.Provider registries = minecraft.level.registryAccess();
-        AddressResolver resolver = Addresses.current();
+        // Steps are kept by their automatic address (what the station stores) and shown as this packager's book names them.
+        AddressResolver resolver = be.resolver();
         int headerColor = AbstractSimiWidget.HEADER_RGB.getRGB();
 
         Map<String, ItemStack> stepIcons = new TreeMap<>();
@@ -152,10 +155,10 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
             ItemStack result = recipe.getResultItem(registries);
             List<String> addresses = new ArrayList<>();
             for (SequencedRecipe<?> step : recipe.getSequence()) {
-                String address = resolver.stepAddress(StepNamers.name(step));
-                addresses.add(address);
-                stepIcons.computeIfAbsent(address, a -> stepIcon(step));
-                stepUsers.computeIfAbsent(address, a -> new LinkedHashSet<>()).add(result.getHoverName().getString());
+                String automatic = Addresses.AUTOMATIC.stepAddress(StepNamers.name(step));
+                addresses.add(resolver.fromAutomatic(automatic));
+                stepIcons.computeIfAbsent(automatic, a -> stepIcon(step));
+                stepUsers.computeIfAbsent(automatic, a -> new LinkedHashSet<>()).add(result.getHoverName().getString());
             }
             String sequence = String.join(" > ", addresses);
             List<Component> tooltip = new ArrayList<>();
@@ -166,7 +169,12 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         }
         for (Map.Entry<String, ItemStack> step : stepIcons.entrySet()) {
             List<Component> tooltip = new ArrayList<>();
-            tooltip.add(Component.literal(step.getKey()).withStyle(Style.EMPTY.withColor(headerColor)));
+            String shown = resolver.fromAutomatic(step.getKey());
+            tooltip.add(Component.literal(shown).withStyle(Style.EMPTY.withColor(headerColor)));
+            if (!shown.equals(step.getKey())) {
+                tooltip.add(Component.translatable("create_modular_assembly.screen.automatic", step.getKey())
+                    .withStyle(ChatFormatting.DARK_GRAY));
+            }
             tooltip.add(Component.translatable("create_modular_assembly.screen.used_by",
                 String.join(", ", stepUsers.get(step.getKey()))).withStyle(ChatFormatting.GRAY));
             steps.add(new Entry(step.getKey(), step.getValue(), tooltip));
@@ -176,6 +184,12 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     /** An item that stands for a step: what it uses, a bucket of the fluid it fills, or the machine that does it. */
     private static ItemStack stepIcon(SequencedRecipe<?> step) {
         IAssemblyRecipe assembly = step.getAsAssemblyRecipe();
+        StepTypes.Definition definition = StepTypes.get(
+            BuiltInRegistries.RECIPE_TYPE.getKey(step.getRecipe().getType()));
+        if (definition != null && definition.machine().isPresent()
+            && (!definition.ingredient() || StepNamers.name(step).ingredient() == null)) {
+            return new ItemStack(BuiltInRegistries.ITEM.get(definition.machine().get()));
+        }
         List<Ingredient> items = new ArrayList<>();
         assembly.addAssemblyIngredients(items);
         for (Ingredient ingredient : items) {
@@ -332,7 +346,7 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
             return Component.translatable("create_modular_assembly.role.start", start.toString());
         }
         if (!station.isEmpty()) {
-            return Component.translatable("create_modular_assembly.role.station", station);
+            return Component.translatable("create_modular_assembly.role.station", be.resolver().fromAutomatic(station));
         }
         return title;
     }

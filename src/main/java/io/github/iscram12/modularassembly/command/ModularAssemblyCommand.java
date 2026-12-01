@@ -47,7 +47,8 @@ public final class ModularAssemblyCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("modularassembly")
             .then(Commands.literal("next").executes(context -> next(context.getSource())))
-            .then(Commands.literal("recipes").executes(context -> recipes(context.getSource()))));
+            .then(Commands.literal("recipes").executes(context -> recipes(context.getSource())))
+            .then(BookCommand.build()));
     }
 
     private static int next(CommandSourceStack source) throws CommandSyntaxException {

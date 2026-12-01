@@ -1,17 +1,14 @@
-// Create: Modular Assembly - the automatic address scheme and the resolver in use.
+// Create: Modular Assembly - the automatic address scheme and the Address Book resolver.
 // Written with the help of Claude, an AI assistant by Anthropic.
 package io.github.iscram12.modularassembly.address;
 
-import io.github.iscram12.modularassembly.ModularAssembly;
-import io.github.iscram12.modularassembly.config.AddressMode;
+import io.github.iscram12.modularassembly.book.BookTable;
 import io.github.iscram12.modularassembly.config.MAConfig;
 import io.github.iscram12.modularassembly.naming.StepKey;
 import io.github.iscram12.modularassembly.naming.Tokens;
-import java.util.concurrent.atomic.AtomicBoolean;
+import org.jetbrains.annotations.Nullable;
 
 public final class Addresses {
-    private static final AtomicBoolean TABLE_WARNED = new AtomicBoolean();
-
     /**
      * {@code <step>/<ingredient>}, {@code output/<item>} and {@code scrap/<item>}, each after the configured prefix
      * (empty by default). Step addresses are shortened to fit Create's 25-character address fields, because a
@@ -38,12 +35,44 @@ public final class Addresses {
     private Addresses() {
     }
 
-    /** The resolver the config asks for. The table mode is reserved and falls back to automatic for now. */
+    /** The automatic addresses, for code that has no packager (the commands). */
     public static AddressResolver current() {
-        if (MAConfig.ADDRESS_MODE.get() == AddressMode.TABLE && TABLE_WARNED.compareAndSet(false, true)) {
-            ModularAssembly.LOGGER.warn("Address mode TABLE is not implemented yet; using automatic addresses");
-        }
         return AUTOMATIC;
+    }
+
+    /** The addresses a packager linked to this book uses; the automatic ones without a book. */
+    public static AddressResolver forBook(@Nullable BookTable table) {
+        return table == null ? AUTOMATIC : new BookResolver(table);
+    }
+
+    /**
+     * An Address Book's version of the automatic scheme: a renamed step keeps its new name, every other address gets
+     * the book's prefix and suffix. Step addresses are fitted into 25 characters again afterwards.
+     */
+    private record BookResolver(BookTable table) implements AddressResolver {
+        @Override
+        public String stepAddress(StepKey key) {
+            return fromAutomatic(AUTOMATIC.stepAddress(key));
+        }
+
+        @Override
+        public String fromAutomatic(String automaticStepAddress) {
+            String renamed = table.renames().get(automaticStepAddress);
+            if (renamed != null && !renamed.isBlank()) {
+                return Tokens.fit(renamed);
+            }
+            return Tokens.fit(table.prefix() + automaticStepAddress + table.suffix());
+        }
+
+        @Override
+        public String outputAddress(String itemWord) {
+            return table.prefix() + AUTOMATIC.outputAddress(itemWord) + table.suffix();
+        }
+
+        @Override
+        public String scrapAddress(String itemWord) {
+            return table.prefix() + AUTOMATIC.scrapAddress(itemWord) + table.suffix();
+        }
     }
 
     private static String prefix() {

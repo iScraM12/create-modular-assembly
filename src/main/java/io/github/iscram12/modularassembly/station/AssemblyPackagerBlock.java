@@ -7,6 +7,7 @@ import com.simibubi.create.AllItems;
 import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.packager.PackagerBlock;
 import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
+import io.github.iscram12.modularassembly.book.AddressBookItem;
 import io.github.iscram12.modularassembly.client.ClientHooks;
 import io.github.iscram12.modularassembly.registry.MABlockEntityTypes;
 import java.util.List;
@@ -75,6 +76,10 @@ public class AssemblyPackagerBlock extends PackagerBlock {
         if (PackageItem.isPackage(stack) || isCreateTool(stack)) {
             return super.useItemOn(stack, state, level, pos, player, hand, hitResult);
         }
+        if (stack.getItem() instanceof AddressBookItem) {
+            // The book links itself to the packager in its own useOn.
+            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
 
         if (!level.isClientSide()) {
             assign(be, stack, player);
@@ -99,7 +104,7 @@ public class AssemblyPackagerBlock extends PackagerBlock {
         int index = (current + 1) % candidates.size();
         String address = candidates.get(index);
         be.setStationAddress(address);
-        Component shown = Component.literal(address).withStyle(ChatFormatting.GOLD);
+        Component shown = Component.literal(be.resolver().fromAutomatic(address)).withStyle(ChatFormatting.GOLD);
         player.displayClientMessage(candidates.size() == 1
             ? Component.translatable("create_modular_assembly.station.set", shown)
             : Component.translatable("create_modular_assembly.station.set_choice", shown, index + 1, candidates.size()),

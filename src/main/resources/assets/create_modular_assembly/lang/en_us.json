@@ -36,5 +36,18 @@
   "create_modular_assembly.screen.steps_one": "%s (1 loop)",
   "create_modular_assembly.screen.used_by": "Used by %s",
   "create_modular_assembly.screen.first_step": "First step: %s",
-  "create_modular_assembly.screen.scroll": "Scroll for more"
+  "create_modular_assembly.screen.scroll": "Scroll for more",
+  "item.create_modular_assembly.address_book": "Address Book",
+  "create_modular_assembly.book.linked": "Packager uses %s",
+  "create_modular_assembly.book.unlinked": "Packager uses automatic addresses",
+  "create_modular_assembly.book.tooltip_new": "Right-click to write it; click an Assembly Packager to link it",
+  "create_modular_assembly.book.tooltip_affix": "Addresses look like %s",
+  "create_modular_assembly.book.tooltip_renames": "%s renamed steps",
+  "create_modular_assembly.book.prefix": "Prefix",
+  "create_modular_assembly.book.suffix": "Suffix",
+  "create_modular_assembly.book.example": "e.g. %s",
+  "create_modular_assembly.book.renames": "Rename steps (empty keeps the name):",
+  "create_modular_assembly.book.no_steps": "No sequenced assembly recipes loaded",
+  "create_modular_assembly.goggles.book": "Address Book: %s",
+  "create_modular_assembly.screen.automatic": "Automatic: %s"
 }

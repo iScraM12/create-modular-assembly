@@ -14,7 +14,11 @@ import com.simibubi.create.content.logistics.packager.PackagerItemHandler;
 import com.simibubi.create.content.logistics.packager.PackagingRequest;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
 import io.github.iscram12.modularassembly.ModularAssembly;
+import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.address.Addresses;
+import io.github.iscram12.modularassembly.api.AssemblyRouteEvent;
+import io.github.iscram12.modularassembly.book.AddressBooks;
+import io.github.iscram12.modularassembly.book.BookTable;
 import io.github.iscram12.modularassembly.config.MAConfig;
 import io.github.iscram12.modularassembly.naming.StepNamers;
 import io.github.iscram12.modularassembly.registry.MABlockEntityTypes;
@@ -24,6 +28,7 @@ import io.github.iscram12.modularassembly.station.StationRouter.Route;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -39,6 +44,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.ItemStackHandler;
@@ -59,8 +65,16 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     private static final int FROGPORT_CHECK_INTERVAL = 20;
     private static final String INDENT = "    ";
 
-    /** The address of the step this station serves; empty until a player assigns it. */
+    /**
+     * The automatic address of the step this station serves; empty until a player assigns it. The address the station
+     * actually uses comes from {@link #effectiveStation()}, which applies the linked Address Book.
+     */
     private String stationAddress = "";
+    /** The Address Book this packager uses; null for automatic addresses. */
+    @Nullable
+    private UUID bookId;
+    /** The address this packager last gave its Frogport, so a renamed book updates it but a typed address stays. */
+    private String frogportGiven = "";
     /** The recipe a start station starts; null for every other role. */
     @Nullable
     private ResourceLocation startRecipe;
@@ -83,8 +97,39 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             (be, context) -> be.inventory);
     }
 
+    /** The automatic address of the station's step. */
     public String getStationAddress() {
         return stationAddress;
+    }
+
+    @Nullable
+    public UUID getBookId() {
+        return bookId;
+    }
+
+    /** How this packager names addresses: by its Address Book, or automatically. Works on both sides. */
+    public AddressResolver resolver() {
+        return Addresses.forBook(AddressBooks.lookup(level, bookId));
+    }
+
+    /** The address this station receives packages at, after its Address Book. */
+    public String effectiveStation() {
+        return stationAddress.isEmpty() ? "" : resolver().fromAutomatic(stationAddress);
+    }
+
+    /** Links this packager to an Address Book; the book is not used up. */
+    public void linkBook(@Nullable UUID id) {
+        if (java.util.Objects.equals(id, bookId)) {
+            return;
+        }
+        String previous = effectiveStation();
+        bookId = id;
+        notifyUpdate();
+        if (level != null && !level.isClientSide()
+            && level.getBlockEntity(worldPosition.above()) instanceof FrogportBlockEntity port
+            && (previous.equals(port.addressFilter) || port.addressFilter == null || port.addressFilter.isBlank())) {
+            syncFrogport();
+        }
     }
 
     @Nullable
@@ -113,7 +158,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
      * address), otherwise it is a station for the given step, or unset when the step is empty.
      */
     public void configure(String station, @Nullable ResourceLocation start) {
-        String previousStation = stationAddress;
+        String previousStation = effectiveStation();
         startRecipe = start;
         stationAddress = start != null ? "" : station;
         lastIgnored = ItemStack.EMPTY;
@@ -143,10 +188,18 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             || feedingSaw() != null) {
             return;
         }
-        if (level.getBlockEntity(worldPosition.above()) instanceof FrogportBlockEntity port
-            && !stationAddress.equals(port.addressFilter)
-            && (!onlyIfEmpty || port.addressFilter == null || port.addressFilter.isBlank())) {
-            setFrogportAddress(port, stationAddress);
+        String effective = effectiveStation();
+        if (!(level.getBlockEntity(worldPosition.above()) instanceof FrogportBlockEntity port)
+            || effective.equals(port.addressFilter)) {
+            return;
+        }
+        boolean empty = port.addressFilter == null || port.addressFilter.isBlank();
+        // The Frogport still holds what this packager gave it, so a changed Address Book may update it.
+        boolean ours = !frogportGiven.isEmpty() && frogportGiven.equals(port.addressFilter);
+        if (!onlyIfEmpty || empty || ours) {
+            setFrogportAddress(port, effective);
+            frogportGiven = effective;
+            setChanged();
         }
     }
 
@@ -158,6 +211,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (level.getBlockEntity(worldPosition.above()) instanceof FrogportBlockEntity port
             && previousStation.equals(port.addressFilter)) {
             setFrogportAddress(port, "");
+            frogportGiven = "";
         }
     }
 
@@ -204,18 +258,33 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     }
 
     private Role role(RecipeManager recipes, boolean exit) {
+        AddressResolver resolver = resolver();
         if (!exit) {
-            return Role.station(stationAddress);
+            return Role.station(effectiveStation(), resolver);
         }
-        Set<String> addresses = new HashSet<>(StationAssignment.candidates(recipes, AllBlocks.MECHANICAL_SAW.asStack()));
+        Set<String> addresses = new HashSet<>();
+        for (String automatic : StationAssignment.candidates(recipes, AllBlocks.MECHANICAL_SAW.asStack())) {
+            addresses.add(resolver.fromAutomatic(automatic));
+        }
         if (!stationAddress.isEmpty()) {
-            addresses.add(stationAddress);
+            addresses.add(effectiveStation());
         }
-        return new Role(addresses, true);
+        return new Role(addresses, true, resolver);
     }
 
     private String label(boolean exit) {
-        return exit ? "Saw exit" : "Station " + stationAddress;
+        return exit ? "Saw exit" : "Station " + effectiveStation();
+    }
+
+    /**
+     * Gives other mods the last word on the address ({@link AssemblyRouteEvent}). Returns the address to use, or null
+     * when a listener wants the item to stay for now.
+     */
+    @Nullable
+    private String finalAddress(ItemStack item, AssemblyRouteEvent.Kind kind, String address) {
+        AssemblyRouteEvent event = new AssemblyRouteEvent(level, worldPosition, effectiveStation(), item, kind, address);
+        NeoForge.EVENT_BUS.post(event);
+        return event.isCanceled() ? null : event.getAddress();
     }
 
     // Ticking
@@ -275,7 +344,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             setStatus(Component.translatable("create_modular_assembly.start.no_inventory").withStyle(ChatFormatting.RED));
             return;
         }
-        String firstStep = Addresses.current().stepAddress(StepNamers.name(recipe.getSequence().getFirst()));
+        String firstStep = resolver().stepAddress(StepNamers.name(recipe.getSequence().getFirst()));
         Ingredient base = recipe.getIngredient();
         int total = 0;
         int firstSlot = -1;
@@ -305,8 +374,12 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (item.isEmpty()) {
             return;
         }
+        String address = finalAddress(item, AssemblyRouteEvent.Kind.START, firstStep);
+        if (address == null) {
+            return;
+        }
         item = inventory.extractItem(firstSlot, 1, false);
-        send(item, firstStep, "Start " + startRecipe);
+        send(item, address, "Start " + startRecipe);
     }
 
     private static Component baseName(Ingredient base) {
@@ -334,7 +407,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                     ItemStack stack = sawInventory.getStackInSlot(slot);
                     if (!stack.isEmpty()) {
                         empty = false;
-                        noteRecipe(StationRouter.recipeOnArrival(recipes, role.addresses(), stack));
+                        noteRecipe(StationRouter.recipeOnArrival(recipes, role, stack));
                     }
                 }
             }
@@ -360,8 +433,13 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             if (item.isEmpty()) {
                 continue;
             }
+            String address = finalAddress(item, route.kind() != null ? route.kind() : AssemblyRouteEvent.Kind.STEP,
+                route.address());
+            if (address == null) {
+                continue;
+            }
             item = inventory.extractItem(slot, 1, false);
-            send(item, route.address(), label);
+            send(item, address, label);
             return;
         }
         if (mayPack && empty && (lastRecipe != null || !lastIgnored.isEmpty())) {
@@ -428,7 +506,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                 ItemStack stack = contents.getStackInSlot(slot);
                 if (!stack.isEmpty()) {
                     lastRecipe = StationRouter.recipeOnArrival(level.getRecipeManager(),
-                        Role.station(stationAddress).addresses(), stack);
+                        Role.station(effectiveStation(), resolver()), stack);
                 }
             }
             setChanged();
@@ -524,7 +602,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             return Component.translatable("create_modular_assembly.role.saw_exit");
         }
         if (!stationAddress.isEmpty()) {
-            return Component.translatable("create_modular_assembly.role.station", stationAddress);
+            return Component.translatable("create_modular_assembly.role.station", effectiveStation());
         }
         return Component.translatable("create_modular_assembly.role.none");
     }
@@ -540,6 +618,11 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             tooltip.add(Component.literal(INDENT).append(Component.translatable(
                 "create_modular_assembly.goggles.last_sent", lastSentAddress).withStyle(ChatFormatting.DARK_GRAY)));
         }
+        BookTable book = AddressBooks.lookup(level, bookId);
+        if (book != null) {
+            tooltip.add(Component.literal(INDENT).append(Component.translatable(
+                "create_modular_assembly.goggles.book", book.name()).withStyle(ChatFormatting.DARK_GRAY)));
+        }
         return true;
     }
 
@@ -549,6 +632,8 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.read(tag, registries, clientPacket);
         stationAddress = tag.getString("StationAddress");
+        bookId = tag.hasUUID("Book") ? tag.getUUID("Book") : null;
+        frogportGiven = tag.getString("FrogportGiven");
         startRecipe = tag.contains("StartRecipe") ? ResourceLocation.tryParse(tag.getString("StartRecipe")) : null;
         lastSentAddress = tag.getString("LastSentAddress");
         lastRecipe = tag.contains("LastRecipe") ? ResourceLocation.tryParse(tag.getString("LastRecipe")) : null;
@@ -563,6 +648,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.write(tag, registries, clientPacket);
         tag.putString("StationAddress", stationAddress);
+        if (bookId != null) {
+            tag.putUUID("Book", bookId);
+        }
+        tag.putString("FrogportGiven", frogportGiven);
         if (startRecipe != null) {
             tag.putString("StartRecipe", startRecipe.toString());
         }

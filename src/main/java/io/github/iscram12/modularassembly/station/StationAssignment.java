@@ -8,6 +8,8 @@ import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
 import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.address.Addresses;
 import io.github.iscram12.modularassembly.naming.StepNamers;
+import io.github.iscram12.modularassembly.naming.StepTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
 import io.github.iscram12.modularassembly.step.StepReader;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -27,21 +29,22 @@ import net.neoforged.neoforge.fluids.crafting.SizedFluidIngredient;
 /**
  * A player tells an Assembly Packager which step it serves by clicking it with something that stands for the step:
  * the item a step uses (a Cogwheel for "deploy a Cogwheel"), a filled bucket for a filling step, or the machine for a
- * step that uses nothing (a Mechanical Press for pressing). An item can fit several steps; the packager then cycles
- * through them on each click.
+ * step that uses nothing (a Mechanical Press for pressing; for a datapack step type without ingredient, its machine).
+ * An item can fit several steps; the packager then cycles through them on each click. Stations store the automatic
+ * address; an Address Book renames it when the packager uses one.
  */
 public final class StationAssignment {
     private StationAssignment() {
     }
 
-    /** Every step address the item can stand for, in recipe order, without duplicates. */
+    /** Every automatic step address the item can stand for, in recipe order, without duplicates. */
     public static List<String> candidates(RecipeManager recipes, ItemStack held) {
-        AddressResolver resolver = Addresses.current();
+        AddressResolver resolver = Addresses.AUTOMATIC;
         Optional<FluidStack> fluid = FluidUtil.getFluidContained(held).filter(stack -> !stack.isEmpty());
         Set<String> addresses = new LinkedHashSet<>();
         for (RecipeHolder<SequencedAssemblyRecipe> holder : StepReader.all(recipes)) {
             for (SequencedRecipe<?> step : holder.value().getSequence()) {
-                if (standsFor(step.getAsAssemblyRecipe(), held, fluid)) {
+                if (standsFor(step, held, fluid)) {
                     addresses.add(resolver.stepAddress(StepNamers.name(step)));
                 }
             }
@@ -49,7 +52,19 @@ public final class StationAssignment {
         return new ArrayList<>(addresses);
     }
 
-    static boolean standsFor(IAssemblyRecipe step, ItemStack held, Optional<FluidStack> fluid) {
+    static boolean standsFor(SequencedRecipe<?> sequenced, ItemStack held, Optional<FluidStack> fluid) {
+        IAssemblyRecipe step = sequenced.getAsAssemblyRecipe();
+        StepTypes.Definition definition = StepTypes.get(BuiltInRegistries.RECIPE_TYPE.getKey(sequenced.getRecipe().getType()));
+        if (definition != null && definition.machine().isPresent()
+            && held.is(BuiltInRegistries.ITEM.get(definition.machine().get()))) {
+            return true;
+        }
+        if (definition != null && !definition.ingredient()) {
+            // The address leaves the ingredient out, so only the machine stands for the step.
+            Set<ItemLike> machines = new HashSet<>();
+            step.addRequiredMachines(machines);
+            return machines.stream().anyMatch(machine -> held.is(machine.asItem()));
+        }
         List<Ingredient> items = new ArrayList<>();
         step.addAssemblyIngredients(items);
         for (Ingredient ingredient : items) {

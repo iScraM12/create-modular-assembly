@@ -1,0 +1,6 @@
+{
+  "recipe_type": "create_enchantment_industry:printing",
+  "word": "print",
+  "ingredient": false,
+  "machine": "create_enchantment_industry:printer"
+}

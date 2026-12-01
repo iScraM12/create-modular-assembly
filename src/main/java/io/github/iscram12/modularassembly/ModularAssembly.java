@@ -7,7 +7,11 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.foundation.data.CreateRegistrate;
 import io.github.iscram12.modularassembly.command.ModularAssemblyCommand;
 import io.github.iscram12.modularassembly.config.MAConfig;
-import io.github.iscram12.modularassembly.network.ConfigurePackagerPayload;
+import io.github.iscram12.modularassembly.naming.StepTypes;
+import io.github.iscram12.modularassembly.network.BookPayloads;
+import io.github.iscram12.modularassembly.registry.MADataComponents;
+import io.github.iscram12.modularassembly.registry.MAItems;
+import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import io.github.iscram12.modularassembly.registry.MABlockEntityTypes;
 import io.github.iscram12.modularassembly.registry.MABlocks;
 import io.github.iscram12.modularassembly.station.AssemblyPackagerBlockEntity;
@@ -45,12 +49,16 @@ public final class ModularAssembly {
         REGISTRATE.registerEventListeners(modEventBus);
         MABlocks.init();
         MABlockEntityTypes.init();
+        MAItems.init();
+        MADataComponents.register(modEventBus);
         modEventBus.addListener(AssemblyPackagerBlockEntity::registerCapabilities);
-        modEventBus.addListener(ConfigurePackagerPayload::register);
+        modEventBus.addListener(BookPayloads::register);
 
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> ModularAssemblyCommand.register(event.getDispatcher()));
         NeoForge.EVENT_BUS.addListener(ModularAssembly::onServerStarted);
         NeoForge.EVENT_BUS.addListener(ModularAssembly::onBlockPlaced);
+        NeoForge.EVENT_BUS.addListener((AddReloadListenerEvent event) -> event.addListener(new StepTypes.Loader()));
+        NeoForge.EVENT_BUS.addListener(BookPayloads::onDatapackSync);
         LOGGER.info("Create: Modular Assembly loaded");
     }
 

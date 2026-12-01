@@ -6,7 +6,7 @@ import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.content.processing.recipe.ProcessingOutput;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
 import io.github.iscram12.modularassembly.address.AddressResolver;
-import io.github.iscram12.modularassembly.address.Addresses;
+import io.github.iscram12.modularassembly.api.AssemblyRouteEvent;
 import io.github.iscram12.modularassembly.naming.StepNamers;
 import io.github.iscram12.modularassembly.naming.TokenIndex;
 import io.github.iscram12.modularassembly.step.AssemblyStep;
@@ -51,22 +51,25 @@ public final class StationRouter {
     /**
      * What a packager stands for.
      *
-     * @param addresses the step addresses done here; empty for a station that is not set yet
+     * @param addresses the step addresses done here, as the resolver names them; empty for a station not set yet
      * @param exit      true for a packager that only sends items on (at a Saw's output), false for a station with a
      *                  machine
+     * @param resolver  how this packager names addresses: automatic, or by its Address Book
      */
-    public record Role(Set<String> addresses, boolean exit) {
-        public static Role station(String address) {
-            return new Role(address.isEmpty() ? Set.of() : Set.of(address), false);
+    public record Role(Set<String> addresses, boolean exit, AddressResolver resolver) {
+        public static Role station(String address, AddressResolver resolver) {
+            return new Role(address.isEmpty() ? Set.of() : Set.of(address), false, resolver);
         }
     }
 
     /**
      * @param address the next address, for STAY and SEND
      * @param recipe  the recipe of an incomplete item, so the station can tell its finished product from scrap later
+     * @param kind    why a SEND goes out: to a step, to output or to scrap
      */
-    public record Route(Action action, @Nullable String address, @Nullable ResourceLocation recipe) {
-        static final Route IGNORE = new Route(Action.IGNORE, null, null);
+    public record Route(Action action, @Nullable String address, @Nullable ResourceLocation recipe,
+                        @Nullable AssemblyRouteEvent.Kind kind) {
+        static final Route IGNORE = new Route(Action.IGNORE, null, null, null);
     }
 
     private StationRouter() {
@@ -74,14 +77,14 @@ public final class StationRouter {
 
     public static Route route(RecipeManager recipes, HolderLookup.Provider registries, Role role,
                               @Nullable ResourceLocation lastRecipe, ItemStack stack) {
-        AddressResolver resolver = Addresses.current();
+        AddressResolver resolver = role.resolver();
 
         Optional<AssemblyStep> next = StepReader.next(recipes, stack);
         if (next.isPresent()) {
             AssemblyStep step = next.get();
             String address = resolver.stepAddress(StepNamers.name(step.next()));
             boolean stay = !role.exit() && role.addresses().contains(address);
-            return new Route(stay ? Action.STAY : Action.SEND, address, step.recipeId());
+            return new Route(stay ? Action.STAY : Action.SEND, address, step.recipeId(), AssemblyRouteEvent.Kind.STEP);
         }
         if (stack.has(AllDataComponents.SEQUENCED_ASSEMBLY)) {
             // Assembly data for a recipe that no longer exists (a removed or changed recipe).
@@ -92,7 +95,7 @@ public final class StationRouter {
             for (AssemblyStep first : StepReader.firstSteps(recipes, stack)) {
                 String address = resolver.stepAddress(StepNamers.name(first.next()));
                 if (role.addresses().contains(address)) {
-                    return new Route(Action.STAY, address, null);
+                    return new Route(Action.STAY, address, null, null);
                 }
             }
         }
@@ -103,11 +106,11 @@ public final class StationRouter {
             if (recipe.isPresent()) {
                 String word = TokenIndex.item(BuiltInRegistries.ITEM.getKey(stack.getItem()));
                 if (ItemStack.isSameItem(recipe.get().getResultItem(registries), stack)) {
-                    return new Route(Action.SEND, resolver.outputAddress(word), null);
+                    return new Route(Action.SEND, resolver.outputAddress(word), null, AssemblyRouteEvent.Kind.OUTPUT);
                 }
                 for (ProcessingOutput output : recipe.get().resultPool) {
                     if (ItemStack.isSameItem(output.getStack(), stack)) {
-                        return new Route(Action.SEND, resolver.scrapAddress(word), null);
+                        return new Route(Action.SEND, resolver.scrapAddress(word), null, AssemblyRouteEvent.Kind.SCRAP);
                     }
                 }
             }
@@ -120,7 +123,7 @@ public final class StationRouter {
             }
             if (role.addresses().contains(resolver.stepAddress(StepNamers.name(recipe.getSequence().getLast())))) {
                 String word = TokenIndex.item(BuiltInRegistries.ITEM.getKey(stack.getItem()));
-                return new Route(Action.SEND, resolver.outputAddress(word), null);
+                return new Route(Action.SEND, resolver.outputAddress(word), null, AssemblyRouteEvent.Kind.OUTPUT);
             }
         }
         return Route.IGNORE;
@@ -132,14 +135,13 @@ public final class StationRouter {
      * the item before the station looks at it again.
      */
     @Nullable
-    public static ResourceLocation recipeOnArrival(RecipeManager recipes, Set<String> addresses, ItemStack stack) {
+    public static ResourceLocation recipeOnArrival(RecipeManager recipes, Role role, ItemStack stack) {
         Optional<AssemblyStep> next = StepReader.next(recipes, stack);
         if (next.isPresent()) {
             return next.get().recipeId();
         }
-        AddressResolver resolver = Addresses.current();
         for (AssemblyStep first : StepReader.firstSteps(recipes, stack)) {
-            if (addresses.contains(resolver.stepAddress(StepNamers.name(first.next())))) {
+            if (role.addresses().contains(role.resolver().stepAddress(StepNamers.name(first.next())))) {
                 return first.recipeId();
             }
         }

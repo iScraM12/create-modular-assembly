@@ -26,9 +26,10 @@ import net.neoforged.neoforge.fluids.crafting.TagFluidIngredient;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Names assembly steps. A namer registered for the step's recipe type wins; otherwise the automatic namer reads what
- * Create's {@link IAssemblyRecipe} reports about the step: its recipe type gives the step word, its first item
- * ingredient (or else its first fluid) gives the ingredient word.
+ * Names assembly steps, first match wins: a namer a mod registered for the step's recipe type (Java API), then a
+ * datapack step type definition ({@link StepTypes}), then the automatic namer, which reads what Create's
+ * {@link IAssemblyRecipe} reports about the step: its recipe type gives the step word, its first item ingredient (or
+ * else its first fluid) gives the ingredient word.
  */
 public final class StepNamers {
     private static final Map<RecipeType<?>, StepNamer> NAMERS = new ConcurrentHashMap<>();
@@ -50,7 +51,13 @@ public final class StepNamers {
                 return key;
             }
         }
-        return automatic(step);
+        StepKey automatic = automatic(step);
+        StepTypes.Definition definition = StepTypes.get(BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType()));
+        if (definition != null) {
+            return new StepKey(definition.word().filter(word -> !word.isBlank()).orElse(automatic.step()),
+                definition.ingredient() ? automatic.ingredient() : null);
+        }
+        return automatic;
     }
 
     /** The automatic name, from the recipe type and the step's first ingredient. */

@@ -4,7 +4,7 @@ A Create addon for Minecraft 1.21.1 (NeoForge) that splits sequenced assembly li
 
 An **Assembly Packager** at each station reads which step an incomplete item needs next and addresses its package to the station that does that step. Frogports, chain conveyors and train Postboxes carry it there. Stations can be shared between recipes, rearranged and spread across a base instead of one fixed belt per recipe.
 
-**Status:** early development (M3: playable). Craftable, with a start station, a screen and a goggles readout.
+**Status:** early development (M4: hooks). Playable, with Address Books, datapack step types and an API for other mods.
 
 ## The Assembly Packager
 
@@ -18,6 +18,34 @@ A station is a Depot with Create's machine for one step (a Deployer, Mechanical 
 - **How it works:** the packager unpacks the next package only when the Depot is empty, leaves the item there while the station's machine still has work on it (also for repeated steps, like the Sturdy Sheet's two presses), then packs it alone and addresses it to the station of its next step. Finished items go to the output address, failed ones to the scrap address.
 - **Start station:** an Assembly Packager in front of a chest or vault with base items, its recipe picked in the screen (play button). It sends one base item at a time to the recipe's first step, about one a second; a redstone signal pauses it, so a Threshold Switch at your output storage can stop it. Its Frogport needs no address. Base items put by hand on the first station's Depot work too.
 - **Cutting station:** Create's Mechanical Saw does not cut on a Depot, so a cutting station is a row of four blocks: Assembly Packager A, a Mechanical Saw facing up, a Depot, Assembly Packager B. Click A with the Mechanical Saw (station `cut`) and put a Frogport on it; A puts each item into the Saw. The Saw pushes the cut item onto the Depot, and B sends it on. B needs no setting: it sees the Saw feeding its Depot, never takes packages in, and its own Frogport (needed to send) stays without an address. The Saw has to spin so it pushes items toward the Depot; if it pushes them back, A's status says so.
+
+## Address Book
+
+Crafted shapeless from a Book and Cardboard. Right-click it to write it: a name, a **prefix** and **suffix** for every address (the simple mode: prefix `f1/` turns `deploy/cogwheel` into `f1/deploy/cogwheel` and output into `f1/output/...`), and new names for single steps (`deploy/cogwheel` -> `gears`).
+
+Click an Assembly Packager with the book to link it; the book is not used up, so one book can be clicked into every packager of a factory. Linked packagers use the book's names, and editing the book changes them all at once, including the Frogports they named. Sneak-click a packager with the book to unlink it. Packagers without a book keep the automatic addresses. All stations of one line need the same book, or their names will not match.
+
+Operators can also edit books from the console: `/modularassembly book <id> show|name|prefix|suffix|rename|unrename` (the id is in the book's tooltip with F3+H).
+
+## For pack makers: datapack step types
+
+Another mod's step type gets an automatic name from its recipe type (`create_enchantment_industry:printing` -> `printing/<ingredient>`). A JSON file under `data/<namespace>/modular_assembly/step_types/` changes that without code:
+
+```json
+{
+  "recipe_type": "create_enchantment_industry:printing",
+  "word": "print",
+  "ingredient": false,
+  "machine": "create_enchantment_industry:printer"
+}
+```
+
+`word` replaces the step word, `ingredient: false` leaves the ingredient out of the address, and `machine` is the item that sets a station to this step when clicked. Only `recipe_type` is required.
+
+## For mod authors: API
+
+- `ModularAssemblyApi.registerStepNamer(recipeType, namer)` names the steps of your recipe type yourself (it wins over datapack files and the automatic name).
+- `AssemblyRouteEvent` fires on `NeoForge.EVENT_BUS` right before an Assembly Packager addresses a package. Change the address with `setAddress`, or cancel to keep the item for now. It tells you the item, the kind (step, output, scrap, start), the packager and its station. KubeJS can listen to it as a native event.
 
 ## Commands
 
@@ -34,7 +62,7 @@ Create's address fields (Frogport, Postbox, Stock Keeper) hold only 25 character
 
 ## Credits
 
-- The brass frame texture is AI-made: painted by a script (`tools/textures/paint_frame.py`) written with Claude. The rest of the block uses Create's own models and textures by reference.
+- The brass frame texture and the Address Book texture are AI-made: painted by scripts (`tools/textures/`) written with Claude. The rest of the Assembly Packager uses Create's own models and textures by reference.
 
 ## Requirements
 

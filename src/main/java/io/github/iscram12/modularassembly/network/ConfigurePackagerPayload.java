@@ -15,7 +15,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
@@ -38,11 +37,7 @@ public record ConfigurePackagerPayload(BlockPos pos, String station, Optional<Re
         return TYPE;
     }
 
-    public static void register(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToServer(TYPE, STREAM_CODEC, ConfigurePackagerPayload::handle);
-    }
-
-    private static void handle(ConfigurePackagerPayload payload, IPayloadContext context) {
+    static void handle(ConfigurePackagerPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) {
                 return;
