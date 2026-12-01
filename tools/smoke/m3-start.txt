@@ -1,0 +1,37 @@
+// M3 start station smoke test, run against ./gradlew runServer with RCON on (see AGENTS.md).
+// Written with the help of Claude, an AI assistant by Anthropic.
+forceload add 32 -16 48 16
+// A chest with three Golden Sheets and a start station for the Precision Mechanism in front of it.
+setblock 40 200 0 minecraft:chest
+item replace block 40 200 0 container.0 with create:golden_sheet 3
+setblock 41 200 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 41 200 0 {StartRecipe:"create:sequenced_assembly/precision_mechanism"}
+#wait 2
+// expect a package addressed deploy/cogwheel holding one Golden Sheet, and 2 left in the chest
+data get block 41 200 0 HeldBox
+data get block 40 200 0 Items
+data remove block 41 200 0 HeldBox
+#wait 2
+// expect the next package and 1 left
+data get block 41 200 0 HeldBox
+data get block 40 200 0 Items
+// Redstone pauses it: with a Redstone Block next to it, no new package comes.
+setblock 41 199 0 minecraft:redstone_block
+data remove block 41 200 0 HeldBox
+#wait 3
+// expect no package and still 1 in the chest
+data get block 41 200 0 HeldBox
+data get block 40 200 0 Items
+// Without the signal it goes on.
+setblock 41 199 0 minecraft:air
+#wait 2
+// expect a package again and the chest empty
+data get block 41 200 0 HeldBox
+data get block 40 200 0 Items
+// A start station never unpacks: a package in a Hopper above stays there.
+data remove block 41 200 0 HeldBox
+setblock 41 201 0 minecraft:hopper[facing=down]
+data modify block 41 201 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"minecraft:iron_ingot",count:1},slot:0}],"create:package_address":"deploy/cogwheel"}}
+#wait 3
+// expect the package still in the Hopper
+data get block 41 201 0 Items

@@ -1,0 +1,6 @@
+{
+  "parent": "create:block/packager/block_vertical",
+  "textures": {
+    "0": "create_modular_assembly:block/assembly_packager_frame"
+  }
+}

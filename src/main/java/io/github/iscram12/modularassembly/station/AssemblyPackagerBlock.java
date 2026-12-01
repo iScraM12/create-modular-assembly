@@ -7,6 +7,7 @@ import com.simibubi.create.AllItems;
 import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.packager.PackagerBlock;
 import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
+import io.github.iscram12.modularassembly.client.ClientHooks;
 import io.github.iscram12.modularassembly.registry.MABlockEntityTypes;
 import java.util.List;
 import net.minecraft.ChatFormatting;
@@ -25,7 +26,8 @@ import net.minecraft.world.phys.BlockHitResult;
 
 /**
  * A Packager that serves one assembly step. Click it with the step's item, a filled bucket or the machine to set the
- * station; click with an empty hand to see what it is doing; sneak-click with an empty hand to clear it.
+ * station; click with an empty hand to open its screen (station step or start recipe, and what it is doing);
+ * sneak-click with an empty hand to clear it.
  * Like Create's Repackager it has no stock link state: it is not part of the stock network.
  */
 public class AssemblyPackagerBlock extends PackagerBlock {
@@ -60,12 +62,12 @@ public class AssemblyPackagerBlock extends PackagerBlock {
                 }
                 return ItemInteractionResult.SUCCESS;
             }
-            // An empty hand takes a waiting package, as on Create's Packager; otherwise it shows the station.
+            // An empty hand takes a waiting package, as on Create's Packager; otherwise it opens the screen.
             if (!be.heldBox.isEmpty() || be.animationTicks > 0) {
                 return super.useItemOn(stack, state, level, pos, player, hand, hitResult);
             }
-            if (!level.isClientSide()) {
-                be.showStatus(player);
+            if (level.isClientSide()) {
+                ClientHooks.openScreen(be);
             }
             return ItemInteractionResult.SUCCESS;
         }

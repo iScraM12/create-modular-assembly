@@ -4,16 +4,19 @@ A Create addon for Minecraft 1.21.1 (NeoForge) that splits sequenced assembly li
 
 An **Assembly Packager** at each station reads which step an incomplete item needs next and addresses its package to the station that does that step. Frogports, chain conveyors and train Postboxes carry it there. Stations can be shared between recipes, rearranged and spread across a base instead of one fixed belt per recipe.
 
-**Status:** early development (M2: working station). Testable in creative; no crafting recipe or own model yet.
+**Status:** early development (M3: playable). Craftable, with a start station, a screen and a goggles readout.
 
-## The Assembly Packager (M2)
+## The Assembly Packager
+
+Crafted shapeless from Create's Packager and an Electron Tube. It looks like Create's Packager with a brass top frame and the Repackager's tray.
 
 A station is a Depot with Create's machine for one step (a Deployer, Mechanical Press or Spout above it), an Assembly Packager facing away from the Depot, and a Frogport on top of the packager.
 
 - **Set the station:** click the packager with what the step uses: the item a Deployer step deploys (a Cogwheel), a filled bucket for a Spout step, or the Mechanical Press for pressing. If the item fits several steps, click again to cycle. A Frogport on top takes the station's address, also when it is placed later.
-- **Check it:** click with an empty hand to see the station address and what it is doing. Sneak-click with an empty hand clears it.
+- **The screen:** click with an empty hand. The target button lists every step address (hover for the recipes that use it), the play button every recipe; click one to pick it, click it again to clear. The bottom line shows what the packager is doing. Sneak-click with an empty hand clears the station.
+- **Goggles:** Engineer's Goggles show the station or start recipe, what it is doing and the last address it sent to.
 - **How it works:** the packager unpacks the next package only when the Depot is empty, leaves the item there while the station's machine still has work on it (also for repeated steps, like the Sturdy Sheet's two presses), then packs it alone and addresses it to the station of its next step. Finished items go to the output address, failed ones to the scrap address.
-- **Starting a recipe:** base items (a Golden Sheet) stay at the station that does their first step. For now, put them on that Depot, or send them there with a normal Packager addressed to that station. A start station comes in M3.
+- **Start station:** an Assembly Packager in front of a chest or vault with base items, its recipe picked in the screen (play button). It sends one base item at a time to the recipe's first step, about one a second; a redstone signal pauses it, so a Threshold Switch at your output storage can stop it. Its Frogport needs no address. Base items put by hand on the first station's Depot work too.
 - **Cutting station:** Create's Mechanical Saw does not cut on a Depot, so a cutting station is a row of four blocks: Assembly Packager A, a Mechanical Saw facing up, a Depot, Assembly Packager B. Click A with the Mechanical Saw (station `cut`) and put a Frogport on it; A puts each item into the Saw. The Saw pushes the cut item onto the Depot, and B sends it on. B needs no setting: it sees the Saw feeding its Depot, never takes packages in, and its own Frogport (needed to send) stays without an address. The Saw has to spin so it pushes items toward the Depot; if it pushes them back, A's status says so.
 
 ## Commands
@@ -28,6 +31,10 @@ A station is a Depot with Create's machine for one step (a Deployer, Mechanical 
 Finished items go to `output/<item>`, scrap to `scrap/<item>`. A Frogport at your storage set to `output/*` collects every finished product, one set to `scrap/*` all scrap.
 
 Create's address fields (Frogport, Postbox, Stock Keeper) hold only 25 characters, so every step address is kept within 25. A longer one is cut and ends in `~` and two characters that keep it unique. Output and scrap addresses stay whole; collect them with wildcards. An optional prefix and both patterns are in `config/create_modular_assembly-server.toml`.
+
+## Credits
+
+- The brass frame texture is AI-made: painted by a script (`tools/textures/paint_frame.py`) written with Claude. The rest of the block uses Create's own models and textures by reference.
 
 ## Requirements
 

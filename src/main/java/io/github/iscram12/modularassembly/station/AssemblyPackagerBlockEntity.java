@@ -3,15 +3,20 @@
 package io.github.iscram12.modularassembly.station;
 
 import com.simibubi.create.AllBlocks;
+import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
 import com.simibubi.create.content.kinetics.saw.SawBlockEntity;
 import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.depot.DepotBlockEntity;
 import com.simibubi.create.content.logistics.packagePort.frogport.FrogportBlockEntity;
+import com.simibubi.create.content.logistics.packager.PackagerBlock;
 import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 import com.simibubi.create.content.logistics.packager.PackagerItemHandler;
 import com.simibubi.create.content.logistics.packager.PackagingRequest;
+import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
 import io.github.iscram12.modularassembly.ModularAssembly;
+import io.github.iscram12.modularassembly.address.Addresses;
 import io.github.iscram12.modularassembly.config.MAConfig;
+import io.github.iscram12.modularassembly.naming.StepNamers;
 import io.github.iscram12.modularassembly.registry.MABlockEntityTypes;
 import io.github.iscram12.modularassembly.station.StationRouter.Action;
 import io.github.iscram12.modularassembly.station.StationRouter.Role;
@@ -25,11 +30,11 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -44,19 +49,30 @@ import org.jetbrains.annotations.Nullable;
  * leaves the item there while the station's machine still has work on it, and then packs it alone, addressed to the
  * station of its next step, or to the output or scrap address once the recipe is done. Packing, unpacking and the
  * hand-off to a Frogport on top stay Create's own code.
+ * <p>
+ * Three roles, chosen by setting and layout: a <b>station</b> (a step address is set), a <b>start station</b> (a
+ * recipe is chosen; it sends base items from a chest or vault to the recipe's first step), and the <b>exit of a
+ * cutting station</b> (a Saw feeds its Depot).
  */
-public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
+public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements IHaveGoggleInformation {
     private static final int ROUTE_INTERVAL = 4;
     private static final int FROGPORT_CHECK_INTERVAL = 20;
+    private static final String INDENT = "    ";
 
     /** The address of the step this station serves; empty until a player assigns it. */
     private String stationAddress = "";
+    /** The recipe a start station starts; null for every other role. */
+    @Nullable
+    private ResourceLocation startRecipe;
     /** The recipe of the last incomplete item seen here, to tell its finished product from scrap. */
     @Nullable
     private ResourceLocation lastRecipe;
     private String lastSentAddress = "";
     /** The item last left alone, so the log mentions a blocked station once and not every few ticks. */
     private ItemStack lastIgnored = ItemStack.EMPTY;
+    /** What the packager is doing, worked out on the server and sent to clients for the screen and the goggles. */
+    private Component status = Component.empty();
+    private String statusJson = "";
 
     public AssemblyPackagerBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -71,23 +87,46 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
         return stationAddress;
     }
 
+    @Nullable
+    public ResourceLocation getStartRecipe() {
+        return startRecipe;
+    }
+
     public String getLastSentAddress() {
         return lastSentAddress;
     }
 
+    public Component getStatus() {
+        return status;
+    }
+
+    /** Sets the station's step, as a click with an item does. A start station becomes a normal station. */
     public void setStationAddress(String address) {
-        if (address.equals(stationAddress)) {
+        if (address.equals(stationAddress) && startRecipe == null) {
             return;
         }
-        stationAddress = address;
+        configure(address, null);
+    }
+
+    /**
+     * Applies what the player chose in the screen: a start recipe makes this a start station (and drops the step
+     * address), otherwise it is a station for the given step, or unset when the step is empty.
+     */
+    public void configure(String station, @Nullable ResourceLocation start) {
+        String previousStation = stationAddress;
+        startRecipe = start;
+        stationAddress = start != null ? "" : station;
         lastIgnored = ItemStack.EMPTY;
+        if (start != null) {
+            releaseFrogport(previousStation);
+        }
         notifyUpdate();
         syncFrogport();
     }
 
     /**
      * Gives a Frogport sitting on this packager the station's address, so packages for this step land here. The exit
-     * of a cutting station never receives packages, so its Frogport keeps no address.
+     * of a cutting station and a start station never receive packages, so their Frogports keep no address.
      */
     public void syncFrogport() {
         syncFrogport(false);
@@ -100,21 +139,37 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
      *                    empty field when it closes.
      */
     private void syncFrogport(boolean onlyIfEmpty) {
-        if (level == null || level.isClientSide() || stationAddress.isEmpty() || feedingSaw() != null) {
+        if (level == null || level.isClientSide() || stationAddress.isEmpty() || startRecipe != null
+            || feedingSaw() != null) {
             return;
         }
         if (level.getBlockEntity(worldPosition.above()) instanceof FrogportBlockEntity port
             && !stationAddress.equals(port.addressFilter)
             && (!onlyIfEmpty || port.addressFilter == null || port.addressFilter.isBlank())) {
-            port.addressFilter = stationAddress;
-            port.filterChanged();
-            port.notifyUpdate();
+            setFrogportAddress(port, stationAddress);
         }
+    }
+
+    /** A packager that turns into a start station takes back the step address it gave its Frogport. */
+    private void releaseFrogport(String previousStation) {
+        if (level == null || level.isClientSide() || previousStation.isEmpty()) {
+            return;
+        }
+        if (level.getBlockEntity(worldPosition.above()) instanceof FrogportBlockEntity port
+            && previousStation.equals(port.addressFilter)) {
+            setFrogportAddress(port, "");
+        }
+    }
+
+    private static void setFrogportAddress(FrogportBlockEntity port, String address) {
+        port.addressFilter = address;
+        port.filterChanged();
+        port.notifyUpdate();
     }
 
     // Cutting stations
 
-    /** The block this packager works on: the Depot or machine opposite its face. */
+    /** The block this packager works on: the Depot, machine or storage opposite its face. */
     private BlockPos targetPos() {
         return worldPosition.relative(getBlockState().getValue(BlockStateProperties.FACING).getOpposite());
     }
@@ -163,7 +218,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
         return exit ? "Saw exit" : "Station " + stationAddress;
     }
 
-    // Packing
+    // Ticking
 
     @Override
     public void tick() {
@@ -178,14 +233,89 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
         if (time % ROUTE_INTERVAL != 0) {
             return;
         }
-        SawBlockEntity saw = feedingSaw();
-        if (saw == null && stationAddress.isEmpty()) {
+        // While a package is moving in or out, the packager only keeps track of what is in front of it.
+        boolean idle = animationTicks == 0 && heldBox.isEmpty() && queuedExitingPackages.isEmpty();
+        if (startRecipe != null) {
+            start(idle);
             return;
         }
-        // While a package is moving in or out, the station only keeps track of the recipe in front of it.
-        boolean idle = animationTicks == 0 && heldBox.isEmpty() && queuedExitingPackages.isEmpty();
+        SawBlockEntity saw = feedingSaw();
+        if (saw == null && stationAddress.isEmpty()) {
+            setStatus(Component.translatable("create_modular_assembly.station.none").withStyle(ChatFormatting.GOLD));
+            return;
+        }
         route(idle, saw);
+        setStatus(stationStatus(saw));
     }
+
+    // Start station
+
+    @Nullable
+    private SequencedAssemblyRecipe startRecipeValue(Level level) {
+        if (startRecipe == null) {
+            return null;
+        }
+        return level.getRecipeManager().byKey(startRecipe)
+            .map(holder -> holder.value() instanceof SequencedAssemblyRecipe sequenced ? sequenced : null)
+            .orElse(null);
+    }
+
+    /**
+     * Sends one base item at a time to the recipe's first step, about one a second, while there are base items in the
+     * storage behind it. A redstone signal pauses it.
+     */
+    private void start(boolean idle) {
+        SequencedAssemblyRecipe recipe = startRecipeValue(level);
+        if (recipe == null || recipe.getSequence().isEmpty()) {
+            setStatus(Component.translatable("create_modular_assembly.start.missing").withStyle(ChatFormatting.RED));
+            return;
+        }
+        IItemHandler inventory = targetInventory.getInventory();
+        if (inventory == null || inventory instanceof PackagerItemHandler) {
+            setStatus(Component.translatable("create_modular_assembly.start.no_inventory").withStyle(ChatFormatting.RED));
+            return;
+        }
+        String firstStep = Addresses.current().stepAddress(StepNamers.name(recipe.getSequence().getFirst()));
+        Ingredient base = recipe.getIngredient();
+        int total = 0;
+        int firstSlot = -1;
+        for (int slot = 0; slot < inventory.getSlots(); slot++) {
+            ItemStack stack = inventory.getStackInSlot(slot);
+            if (!stack.isEmpty() && base.test(stack)) {
+                total += stack.getCount();
+                if (firstSlot < 0) {
+                    firstSlot = slot;
+                }
+            }
+        }
+        boolean paused = getBlockState().getValue(PackagerBlock.POWERED);
+        if (paused) {
+            setStatus(Component.translatable("create_modular_assembly.start.paused").withStyle(ChatFormatting.GOLD));
+        } else if (total == 0) {
+            setStatus(Component.translatable("create_modular_assembly.start.out_of", baseName(base))
+                .withStyle(ChatFormatting.GOLD));
+        } else {
+            setStatus(Component.translatable("create_modular_assembly.start.sending", total,
+                inventory.getStackInSlot(firstSlot).getHoverName(), firstStep).withStyle(ChatFormatting.GRAY));
+        }
+        if (!idle || paused || firstSlot < 0) {
+            return;
+        }
+        ItemStack item = inventory.extractItem(firstSlot, 1, true);
+        if (item.isEmpty()) {
+            return;
+        }
+        item = inventory.extractItem(firstSlot, 1, false);
+        send(item, firstStep, "Start " + startRecipe);
+    }
+
+    private static Component baseName(Ingredient base) {
+        ItemStack[] items = base.getItems();
+        return items.length > 0 ? items[0].getHoverName()
+            : Component.translatable("create_modular_assembly.start.base_items");
+    }
+
+    // Stations
 
     private void route(boolean mayPack, @Nullable SawBlockEntity saw) {
         IItemHandler inventory = targetInventory.getInventory();
@@ -275,11 +405,11 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
 
     /**
      * Unpacks only into an empty inventory, so one item at a time sits at the machine. The exit of a cutting station
-     * never unpacks: there is no machine at its Depot.
+     * and a start station never unpack: there is no machine behind them.
      */
     @Override
     public boolean unwrapBox(ItemStack box, boolean simulate) {
-        if (feedingSaw() != null) {
+        if (startRecipe != null || feedingSaw() != null) {
             return false;
         }
         IItemHandler inventory = targetInventory.getInventory();
@@ -320,31 +450,25 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
         return true;
     }
 
-    // Player feedback, until the goggles show it (M3)
+    // Status, for the screen and the goggles
 
-    public void showStatus(Player player) {
-        SawBlockEntity saw = feedingSaw();
-        if (saw == null && stationAddress.isEmpty()) {
-            player.displayClientMessage(Component.translatable("create_modular_assembly.station.none")
-                .withStyle(ChatFormatting.GOLD), true);
+    private void setStatus(Component newStatus) {
+        String json = Component.Serializer.toJson(newStatus, level.registryAccess());
+        if (json.equals(statusJson)) {
             return;
         }
-        MutableComponent message = saw != null
-            ? Component.translatable("create_modular_assembly.station.saw_exit").withStyle(ChatFormatting.GOLD)
-            : Component.translatable("create_modular_assembly.station.status",
-                Component.literal(stationAddress).withStyle(ChatFormatting.GOLD));
+        statusJson = json;
+        status = newStatus;
+        sendData();
+    }
+
+    private Component stationStatus(@Nullable SawBlockEntity saw) {
         IItemHandler inventory = targetInventory.getInventory();
         if (inventory == null || inventory instanceof PackagerItemHandler) {
-            message.append(" ").append(Component.translatable("create_modular_assembly.station.no_inventory")
-                .withStyle(ChatFormatting.RED));
-        } else {
-            message.append(" ").append(stateText(inventory, role(level.getRecipeManager(), saw != null)));
+            return Component.translatable("create_modular_assembly.station.no_inventory").withStyle(ChatFormatting.RED);
         }
-        Component sawHint = saw == null ? sawHint() : null;
-        if (sawHint != null) {
-            message.append(" ").append(sawHint);
-        }
-        player.displayClientMessage(message, true);
+        Component hint = saw == null ? sawHint() : null;
+        return hint != null ? hint : stateText(inventory, role(level.getRecipeManager(), saw != null));
     }
 
     /** For a packager feeding a Saw: what is wrong with the Saw's setup, if anything. */
@@ -385,11 +509,38 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
                     .withStyle(ChatFormatting.RED);
             };
         }
-        if (!lastSentAddress.isEmpty()) {
-            return Component.translatable("create_modular_assembly.station.idle_sent", lastSentAddress)
-                .withStyle(ChatFormatting.GRAY);
-        }
         return Component.translatable("create_modular_assembly.station.idle").withStyle(ChatFormatting.GRAY);
+    }
+
+    /** What the packager is: its step, the recipe it starts, the exit of a cutting station, or not set. */
+    public Component roleText() {
+        if (startRecipe != null) {
+            SequencedAssemblyRecipe recipe = level != null ? startRecipeValue(level) : null;
+            Component name = recipe != null && level != null ? recipe.getResultItem(level.registryAccess()).getHoverName()
+                : Component.literal(startRecipe.toString());
+            return Component.translatable("create_modular_assembly.role.start", name);
+        }
+        if (feedingSaw() != null) {
+            return Component.translatable("create_modular_assembly.role.saw_exit");
+        }
+        if (!stationAddress.isEmpty()) {
+            return Component.translatable("create_modular_assembly.role.station", stationAddress);
+        }
+        return Component.translatable("create_modular_assembly.role.none");
+    }
+
+    @Override
+    public boolean addToGoggleTooltip(List<Component> tooltip, boolean isPlayerSneaking) {
+        tooltip.add(Component.literal(INDENT).append(Component.translatable("block.create_modular_assembly.assembly_packager")));
+        tooltip.add(Component.literal(INDENT).append(roleText().copy().withStyle(ChatFormatting.GOLD)));
+        if (!status.getString().isEmpty()) {
+            tooltip.add(Component.literal(INDENT).append(status));
+        }
+        if (!lastSentAddress.isEmpty()) {
+            tooltip.add(Component.literal(INDENT).append(Component.translatable(
+                "create_modular_assembly.goggles.last_sent", lastSentAddress).withStyle(ChatFormatting.DARK_GRAY)));
+        }
+        return true;
     }
 
     // Saving
@@ -398,17 +549,29 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity {
     protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.read(tag, registries, clientPacket);
         stationAddress = tag.getString("StationAddress");
+        startRecipe = tag.contains("StartRecipe") ? ResourceLocation.tryParse(tag.getString("StartRecipe")) : null;
         lastSentAddress = tag.getString("LastSentAddress");
         lastRecipe = tag.contains("LastRecipe") ? ResourceLocation.tryParse(tag.getString("LastRecipe")) : null;
+        if (clientPacket && tag.contains("Status")) {
+            statusJson = tag.getString("Status");
+            Component parsed = Component.Serializer.fromJson(statusJson, registries);
+            status = parsed != null ? parsed : Component.empty();
+        }
     }
 
     @Override
     protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.write(tag, registries, clientPacket);
         tag.putString("StationAddress", stationAddress);
+        if (startRecipe != null) {
+            tag.putString("StartRecipe", startRecipe.toString());
+        }
         tag.putString("LastSentAddress", lastSentAddress);
         if (lastRecipe != null) {
             tag.putString("LastRecipe", lastRecipe.toString());
+        }
+        if (clientPacket && !statusJson.isEmpty()) {
+            tag.putString("Status", statusJson);
         }
     }
 }

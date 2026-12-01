@@ -7,6 +7,7 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.foundation.data.CreateRegistrate;
 import io.github.iscram12.modularassembly.command.ModularAssemblyCommand;
 import io.github.iscram12.modularassembly.config.MAConfig;
+import io.github.iscram12.modularassembly.network.ConfigurePackagerPayload;
 import io.github.iscram12.modularassembly.registry.MABlockEntityTypes;
 import io.github.iscram12.modularassembly.registry.MABlocks;
 import io.github.iscram12.modularassembly.station.AssemblyPackagerBlockEntity;
@@ -41,6 +42,7 @@ public final class ModularAssembly {
         MABlockEntityTypes.init();
         REGISTRATE.registerEventListeners(modEventBus);
         modEventBus.addListener(AssemblyPackagerBlockEntity::registerCapabilities);
+        modEventBus.addListener(ConfigurePackagerPayload::register);
 
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> ModularAssemblyCommand.register(event.getDispatcher()));
         NeoForge.EVENT_BUS.addListener(ModularAssembly::onServerStarted);
