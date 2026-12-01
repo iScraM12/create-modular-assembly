@@ -8,7 +8,7 @@ An **Assembly Packager** at each station reads which step an incomplete item nee
 
 ## The Assembly Packager
 
-Crafted shapeless from Create's Packager and an Electron Tube. It looks like Create's Packager with a brass top frame and the Repackager's tray.
+Crafted shapeless from Create's Packager and an Electron Tube. It looks like Create's Packager in brass, with the Repackager's tray and a rose-quartz lens in the hatch's iris for the Electron Tube. The lens glows while the station is set up and running, and goes dark when it is not set, paused by redstone, out of base items, blocked by an item it does not know, or has a setup problem.
 
 A station is a Depot with Create's machine for one step (a Deployer, Mechanical Press or Spout above it), an Assembly Packager facing away from the Depot, and a Frogport on top of the packager.
 
@@ -83,7 +83,7 @@ The jar lands in `build/libs/`. GitHub Actions builds every push to `main`; the 
 
 ## Made with AI
 
-This mod is written with the help of Claude, an AI assistant by Anthropic, under the direction of iScraM12. Code, documentation and any textures are AI-assisted; every release is tested in game before it ships.
+This mod is written with the help of Claude, an AI assistant by Anthropic, under the direction of iScraM12. Code and documentation are AI-assisted; every release is tested in game before it ships. The textures (the brass frame and side panels, the hatch lens, the Address Book and the station screen) are AI-made: drawn pixel by pixel from scratch by the scripts in `tools/textures/`, not copied from Create.
 
 ## License
 

@@ -5,9 +5,9 @@ package io.github.iscram12.modularassembly.client;
 import com.simibubi.create.content.processing.sequenced.IAssemblyRecipe;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
 import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
-import com.simibubi.create.foundation.gui.AllGuiTextures;
 import com.simibubi.create.foundation.gui.AllIcons;
 import com.simibubi.create.foundation.gui.widget.IconButton;
+import io.github.iscram12.modularassembly.ModularAssembly;
 import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.address.Addresses;
 import io.github.iscram12.modularassembly.naming.StepNamers;
@@ -51,9 +51,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Picks what an Assembly Packager does: the step a station serves, or the recipe a start station starts. Built from
- * Create's Frogport textures and widgets so it looks like Create's own screens; a design of its own can come later.
- * The choice is sent to the server when the screen closes, as Create's screens do.
+ * Picks what an Assembly Packager does: the step a station serves, or the recipe a start station starts. Its brass
+ * background is our own ({@code textures/gui/assembly_packager.png}, painted by {@code tools/textures/paint_screen.py},
+ * AI-made), laid out like Create's Frogport window so Create's buttons and icons fit. The choice is sent to the server
+ * when the screen closes, as Create's screens do.
  */
 public class AssemblyPackagerScreen extends AbstractSimiScreen {
     private static final int COLUMNS = 9;
@@ -65,12 +66,22 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     private static final int TEXT_COLOR = 0x3D3C48;
     private static final int TOOLTIP_WIDTH = 220;
 
+    private static final ResourceLocation TEXTURE =
+        ResourceLocation.fromNamespaceAndPath(ModularAssembly.MOD_ID, "textures/gui/assembly_packager.png");
+
     private record Entry(String key, ItemStack icon, List<Component> tooltip) {
     }
 
+    /** A part of the screen texture. */
+    private record Sprite(int u, int v, int getWidth, int getHeight) {
+        void render(GuiGraphics graphics, int x, int y) {
+            graphics.blit(TEXTURE, x, y, u, v, getWidth, getHeight);
+        }
+    }
+
     private final AssemblyPackagerBlockEntity be;
-    private final AllGuiTextures background = AllGuiTextures.FROGPORT_BG;
-    private final AllGuiTextures header = AllGuiTextures.FROGPORT_HEADER;
+    private final Sprite header = new Sprite(0, 0, 214, 17);
+    private final Sprite background = new Sprite(0, 24, 220, 82);
     private final ItemStack blockIcon;
 
     private final List<Entry> recipes = new ArrayList<>();
@@ -286,7 +297,7 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         background.render(graphics, x, y);
 
         Component title = selectionTitle();
-        graphics.drawString(font, title, x + background.getWidth() / 2 - font.width(title) / 2, guiTop + 5, TEXT_COLOR,
+        graphics.drawString(font, title, x + header.getWidth() / 2 - font.width(title) / 2, guiTop + 5, TEXT_COLOR,
             false);
 
         List<Entry> entries = entries();

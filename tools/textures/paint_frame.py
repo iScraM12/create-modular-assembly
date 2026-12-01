@@ -14,7 +14,7 @@ DARKEST = (104, 66, 26, 255)
 SHADOW = (74, 46, 20, 255)
 
 
-def frame(img, ox, oy, light, mid, dark, outline, bottom_band=0):
+def frame(img, ox, oy, light, mid, dark, outline, bottom_band=0, clip_corners=True):
     """A 16x16 frame: 1px outline, a bevelled 1px rim (light top-left, dark bottom-right), clear centre."""
     for y in range(16):
         for x in range(16):
@@ -32,16 +32,18 @@ def frame(img, ox, oy, light, mid, dark, outline, bottom_band=0):
     for cx, cy in ((2, 2), (13, 2), (2, 13), (13, 13)):
         if not (bottom_band and cy == 13):
             img.putpixel((ox + cx, oy + cy), mid)
-    for cx, cy in ((0, 0), (15, 0), (0, 15), (15, 15)):
-        img.putpixel((ox + cx, oy + cy), (0, 0, 0, 0))
+    # Only the outer faces get clipped corners; on the inner walls they would be holes to the outside.
+    if clip_corners:
+        for cx, cy in ((0, 0), (15, 0), (0, 15), (15, 15)):
+            img.putpixel((ox + cx, oy + cy), (0, 0, 0, 0))
 
 
 def main(path):
     img = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
     frame(img, 0, 0, HIGHLIGHT, LIGHT, MID, DARK)
     frame(img, 16, 0, LIGHT, MID, DARK, DARKEST)
-    frame(img, 0, 16, MID, DARK, DARKEST, SHADOW)
-    frame(img, 16, 16, MID, DARK, DARKEST, SHADOW, bottom_band=3)
+    frame(img, 0, 16, MID, DARK, DARKEST, SHADOW, clip_corners=False)
+    frame(img, 16, 16, MID, DARK, DARKEST, SHADOW, bottom_band=3, clip_corners=False)
     img.save(path)
 
 

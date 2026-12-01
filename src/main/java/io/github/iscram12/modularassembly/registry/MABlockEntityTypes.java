@@ -4,18 +4,18 @@ package io.github.iscram12.modularassembly.registry;
 
 import static io.github.iscram12.modularassembly.ModularAssembly.REGISTRATE;
 
-import com.simibubi.create.content.logistics.packager.PackagerRenderer;
-import com.simibubi.create.content.logistics.packager.PackagerVisual;
 import com.tterrag.registrate.util.entry.BlockEntityEntry;
+import io.github.iscram12.modularassembly.client.AssemblyPackagerRenderer;
+import io.github.iscram12.modularassembly.client.AssemblyPackagerVisual;
 import io.github.iscram12.modularassembly.station.AssemblyPackagerBlockEntity;
 
 public final class MABlockEntityTypes {
-    /** Rendered with Create's own Packager renderer and Flywheel visual. */
+    /** Create's Packager parts plus the hatch's lens, drawn by our own renderer and Flywheel visual. */
     public static final BlockEntityEntry<AssemblyPackagerBlockEntity> ASSEMBLY_PACKAGER = REGISTRATE
         .blockEntity("assembly_packager", AssemblyPackagerBlockEntity::new)
-        .visual(() -> PackagerVisual::new, true)
+        .visual(() -> AssemblyPackagerVisual::new, true)
         .validBlocks(MABlocks.ASSEMBLY_PACKAGER)
-        .renderer(() -> PackagerRenderer::new)
+        .renderer(() -> AssemblyPackagerRenderer::new)
         .register();
 
     private MABlockEntityTypes() {

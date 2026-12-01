@@ -36,6 +36,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -144,6 +145,17 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
 
     public String getLastSentAddress() {
         return lastSentAddress;
+    }
+
+    /**
+     * Whether the station is set up and nothing holds it back: its status line is a plain grey one, not a warning
+     * (not set, paused, out of base items, blocked, a setup problem). Lights the lens in the hatch; works on both sides,
+     * since clients get the status line.
+     */
+    public boolean isRunning() {
+        TextColor colour = status.getStyle().getColor();
+        Integer grey = ChatFormatting.GRAY.getColor();
+        return colour != null && grey != null && colour.getValue() == grey;
     }
 
     public Component getStatus() {

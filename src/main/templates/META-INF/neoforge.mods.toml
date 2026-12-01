@@ -12,7 +12,7 @@ authors="iScraM12"
 description='''
 Splits Create sequenced assembly lines into stations on the package network. An Assembly Packager addresses each incomplete item to the station that does its next step.
 
-Written with the help of Claude, an AI assistant by Anthropic.
+Written with the help of Claude, an AI assistant by Anthropic. The textures are AI-made.
 '''
 
 [[dependencies.${mod_id}]]

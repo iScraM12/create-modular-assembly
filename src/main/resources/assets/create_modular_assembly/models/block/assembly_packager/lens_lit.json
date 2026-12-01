@@ -1,0 +1,78 @@
+{
+  "textures": {
+    "lens": "create_modular_assembly:block/assembly_packager_lens_lit",
+    "particle": "create_modular_assembly:block/assembly_packager_lens_lit"
+  },
+  "elements": [
+    {
+      "name": "lens",
+      "from": [
+        5,
+        5,
+        6.75
+      ],
+      "to": [
+        11,
+        11,
+        10.3
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            6,
+            0,
+            0,
+            6
+          ],
+          "texture": "#lens"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            6,
+            6
+          ],
+          "texture": "#lens"
+        },
+        "east": {
+          "uv": [
+            5,
+            0,
+            6,
+            6
+          ],
+          "texture": "#lens"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            1,
+            6
+          ],
+          "texture": "#lens"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            6,
+            1
+          ],
+          "texture": "#lens"
+        },
+        "down": {
+          "uv": [
+            0,
+            5,
+            6,
+            6
+          ],
+          "texture": "#lens"
+        }
+      }
+    }
+  ]
+}
