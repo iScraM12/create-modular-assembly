@@ -4,7 +4,7 @@ A Create addon for Minecraft 1.21.1 (NeoForge) that splits sequenced assembly li
 
 An **Assembly Packager** at each station reads which step an incomplete item needs next and addresses its package to the station that does that step. Frogports, chain conveyors and train Postboxes carry it there. Stations can be shared between recipes, rearranged and spread across a base instead of one fixed belt per recipe.
 
-**Status:** early development (M4: hooks). Playable, with Address Books, datapack step types and an API for other mods.
+**Status:** 0.9.0, the first public beta. Tested in the Freight & Flight modpack, also with Create trains, Loconautics physics trains and Create Aeronautics ships. Back up your world and report problems in the [issues](https://github.com/iScraM12/create-modular-assembly/issues).
 
 ## The Assembly Packager
 
@@ -35,6 +35,12 @@ The right page renames: first whole step types (`deploy` -> `dep` turns every De
 Click an Assembly Packager with the book to link it; the book is not used up, so one book can be clicked into every packager of a factory. Linked packagers use the book's names, and editing the book changes them all at once, including the Frogports they named. Sneak-click a packager with the book to unlink it. Packagers without a book keep the automatic addresses. All stations of one line need the same book, or their names will not match.
 
 Operators can also edit books from the console: `/modularassembly book <id> show|name|prefix|suffix|output|scrap|default|rename|unrename|word|unword` (the id is in the book's tooltip with F3+H).
+
+## Trains and ships
+
+- **Create trains:** packages ride between Postboxes like any other package. At a station's train stop, get its packages into a Postbox (a Frogport named like the next station sitting on the Postbox, or a funnel); at the next station, a Postbox with that station's address feeds its Assembly Packager through a hopper or funnel.
+- **Loconautics** physics trains work the same way with their post office schedules.
+- **Create Aeronautics (Sable) ships:** stations work on a ship, standing still and in flight. Chain conveyors cannot connect a ship to the ground or to another ship, but a Frogport on the ship can be linked to a chain on the ground: it hands packages over whenever the ship is docked within the Frogport's range.
 
 ## For pack makers: datapack step types
 

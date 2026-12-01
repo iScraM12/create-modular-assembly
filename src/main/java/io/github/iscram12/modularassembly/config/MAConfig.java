@@ -38,7 +38,7 @@ public final class MAConfig {
         builder.comment("Help while the mod is being tested").push("debug");
         LOG_ROUTES = builder
             .comment("Write every package a station sends, and every item it leaves alone, to the log")
-            .define("logRoutes", true);
+            .define("logRoutes", false);
         builder.pop();
         SPEC = builder.build();
     }

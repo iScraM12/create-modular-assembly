@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.9.0 (beta) - first public release
+
+- **Assembly Packager** (Packager + Electron Tube): turns a Depot and one of Create's machines into a station for one sequenced assembly step and sends every item on to the station of its next step through Create's package network.
+- Automatic station addresses that fit Create's 25-character address fields (`deploy/cogwheel`, `press`, `fill/lava`, `cut`), finished items to `output/<item>`, scrap to `scrap/<item>`; a Frogport on a station takes its address by itself.
+- Start stations send base items from a chest, about one a second, paused by redstone.
+- Station screen to pick a step or a start recipe, status line, Engineer's Goggles information.
+- Cutting stations with two packagers around a Mechanical Saw.
+- Steps that take one of several items (Train Track: iron or zinc nuggets) get an address per choice; a start station picks one.
+- **Address Book** (Book + Cardboard): prefix and suffix, renames for step types and single steps, output and scrap addresses, a default address for other items.
+- Brass look with a rose-quartz lens in the hatch; lens and side lamps light up while a station runs.
+- Datapack step types, a Java API and a route event for other mods.
+- Works around Create: Enchantment Industry 2.5.4b's Printer dropping assembly progress.
+- Tested with Create trains and Postboxes, Loconautics physics trains, and stations on Create Aeronautics (Sable) ships, including docking a ship's Frogport to a chain on the ground.
