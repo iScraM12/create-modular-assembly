@@ -2,10 +2,12 @@
 // Written with the help of Claude, an AI assistant by Anthropic.
 package io.github.iscram12.modularassembly.address;
 
+import io.github.iscram12.modularassembly.book.AddressText;
 import io.github.iscram12.modularassembly.book.BookTable;
 import io.github.iscram12.modularassembly.config.MAConfig;
 import io.github.iscram12.modularassembly.naming.StepKey;
 import io.github.iscram12.modularassembly.naming.Tokens;
+import java.util.Map;
 import org.jetbrains.annotations.Nullable;
 
 public final class Addresses {
@@ -46,8 +48,10 @@ public final class Addresses {
     }
 
     /**
-     * An Address Book's version of the automatic scheme: a renamed step keeps its new name, every other address gets
-     * the book's prefix and suffix. Step addresses are fitted into 25 characters again afterwards.
+     * An Address Book's version of the automatic scheme. A step renamed on its own keeps its new name; otherwise a
+     * renamed step word ({@code deploy -> dep}) changes every step of that type, and the book's prefix and suffix go
+     * around it. Step addresses are fitted into 25 characters again afterwards. Output and scrap follow the book's
+     * patterns (or the server's) and also get the prefix and suffix; so does the book's default address.
      */
     private record BookResolver(BookTable table) implements AddressResolver {
         @Override
@@ -61,17 +65,39 @@ public final class Addresses {
             if (renamed != null && !renamed.isBlank()) {
                 return Tokens.fit(renamed);
             }
-            return Tokens.fit(table.prefix() + automaticStepAddress + table.suffix());
+            return Tokens.fit(table.prefix() + renameWord(automaticStepAddress) + table.suffix());
+        }
+
+        /** Swaps the step word at the start of an automatic address (after the server's prefix) for the book's. */
+        private String renameWord(String automatic) {
+            String serverPrefix = prefix();
+            String head = !serverPrefix.isEmpty() && automatic.startsWith(serverPrefix + "/") ? serverPrefix + "/" : "";
+            String rest = automatic.substring(head.length());
+            for (Map.Entry<String, String> word : table.words().entrySet()) {
+                if (rest.equals(word.getKey()) || rest.startsWith(word.getKey() + "/")) {
+                    return head + word.getValue() + rest.substring(word.getKey().length());
+                }
+            }
+            return automatic;
         }
 
         @Override
         public String outputAddress(String itemWord) {
-            return table.prefix() + AUTOMATIC.outputAddress(itemWord) + table.suffix();
+            String own = table.output().isEmpty() ? AUTOMATIC.outputAddress(itemWord)
+                : table.output().replace(AddressText.ITEM, itemWord);
+            return table.prefix() + own + table.suffix();
         }
 
         @Override
         public String scrapAddress(String itemWord) {
-            return table.prefix() + AUTOMATIC.scrapAddress(itemWord) + table.suffix();
+            String own = table.scrap().isEmpty() ? AUTOMATIC.scrapAddress(itemWord)
+                : table.scrap().replace(AddressText.ITEM, itemWord);
+            return table.prefix() + own + table.suffix();
+        }
+
+        @Override
+        public String unknownAddress() {
+            return table.unknown().isEmpty() ? "" : table.prefix() + table.unknown() + table.suffix();
         }
     }
 

@@ -22,6 +22,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.StateDefinition.Builder;
 import net.minecraft.world.phys.BlockHitResult;
 
@@ -32,9 +33,15 @@ import net.minecraft.world.phys.BlockHitResult;
  * Like Create's Repackager it has no stock link state: it is not part of the stock network.
  */
 public class AssemblyPackagerBlock extends PackagerBlock {
+    /**
+     * Whether the station is set up and nothing holds it back (the same rule as the lens in the hatch); lights the
+     * redstone lamps on the side panels. Set by the block entity when its status changes.
+     */
+    public static final BooleanProperty RUNNING = BooleanProperty.create("running");
 
     public AssemblyPackagerBlock(Properties properties) {
         super(properties);
+        registerDefaultState(defaultBlockState().setValue(RUNNING, false));
     }
 
     @Override
@@ -44,7 +51,7 @@ public class AssemblyPackagerBlock extends PackagerBlock {
 
     @Override
     protected void createBlockStateDefinition(Builder<Block, BlockState> builder) {
-        builder.add(FACING, POWERED);
+        builder.add(FACING, POWERED, RUNNING);
     }
 
     @Override

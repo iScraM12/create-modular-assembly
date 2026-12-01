@@ -1,0 +1,58 @@
+// Design pass smoke test: picking zinc instead of iron nuggets for Create's Track at the start station.
+// Run against the dev server with RCON on (see AGENTS.md).
+// Written with the help of Claude, an AI assistant by Anthropic.
+forceload add 112 -16 152 16
+fill 118 199 4 150 203 12 minecraft:air
+// 1. Start station for the Track with zinc picked: the package goes to deploy/nuggets_zinc and carries the choice.
+setblock 120 200 6 minecraft:chest
+item replace block 120 200 6 container.0 with minecraft:andesite_slab 2
+setblock 121 200 6 create_modular_assembly:assembly_packager[facing=east]
+data merge block 121 200 6 {StartRecipe:"create:sequenced_assembly/track",StartChoices:["nuggets_zinc"]}
+#wait 2
+// expect deploy/nuggets_zinc and choices ["nuggets_zinc"]
+data get block 121 200 6 HeldBox.components."create:package_address"
+data get block 121 200 6 HeldBox.components."create_modular_assembly:choices"
+// 2. Without a choice it goes to iron, as before.
+data merge block 121 200 6 {StartChoices:[]}
+data remove block 121 200 6 HeldBox
+#wait 2
+// expect deploy/nuggets_iron and no choices
+data get block 121 200 6 HeldBox.components."create:package_address"
+data get block 121 200 6 HeldBox.components."create_modular_assembly:choices"
+// 3. The zinc station: the slab arrives with the choice and stays for the Deployer; after the first nugget step the
+// item still stays (the second step takes nuggets too); after the second it goes to press with the choice.
+setblock 125 200 6 create:depot
+setblock 126 200 6 create_modular_assembly:assembly_packager[facing=east]
+data merge block 126 200 6 {StationAddress:"deploy/nuggets_zinc"}
+setblock 126 201 6 minecraft:hopper[facing=down]
+data modify block 126 201 6 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"minecraft:andesite_slab",count:1},slot:0}],"create:package_address":"deploy/nuggets_zinc","create_modular_assembly:choices":["nuggets_zinc"]}}
+#wait 3
+// expect the slab on the Depot and no package
+data get block 125 200 6 HeldItem.Item.id
+data get block 126 200 6 HeldBox
+data modify block 125 200 6 HeldItem set value {Item:{id:"create:incomplete_track",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/track",step:1,progress:0.333f}}}}
+#wait 2
+// expect the incomplete Track still on the Depot and no package
+data get block 125 200 6 HeldItem.Item.id
+data get block 126 200 6 HeldBox
+data modify block 125 200 6 HeldItem set value {Item:{id:"create:incomplete_track",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/track",step:2,progress:0.667f}}}}
+#wait 2
+// expect press, with choices ["nuggets_zinc"]
+data get block 126 200 6 HeldBox.components."create:package_address"
+data get block 126 200 6 HeldBox.components."create_modular_assembly:choices"
+// 4. An iron station sends an item that came with the zinc choice on to zinc.
+setblock 130 200 6 create:depot
+setblock 131 200 6 create_modular_assembly:assembly_packager[facing=east]
+data merge block 131 200 6 {StationAddress:"deploy/nuggets_iron",Choices:["nuggets_zinc"]}
+data modify block 130 200 6 HeldItem set value {Item:{id:"create:incomplete_track",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/track",step:1,progress:0.333f}}}}
+#wait 2
+// expect deploy/nuggets_zinc
+data get block 131 200 6 HeldBox.components."create:package_address"
+// 5. A Track item put down by hand (no choice) stays at a zinc station.
+setblock 135 200 6 create:depot
+setblock 136 200 6 create_modular_assembly:assembly_packager[facing=east]
+data merge block 136 200 6 {StationAddress:"deploy/nuggets_zinc"}
+data modify block 135 200 6 HeldItem set value {Item:{id:"create:incomplete_track",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/track",step:1,progress:0.333f}}}}
+#wait 2
+// expect no package
+data get block 136 200 6 HeldBox

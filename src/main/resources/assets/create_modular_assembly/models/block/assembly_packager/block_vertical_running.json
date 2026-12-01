@@ -2,6 +2,6 @@
   "parent": "create:block/packager/block_vertical",
   "textures": {
     "0": "create_modular_assembly:block/assembly_packager_frame",
-    "5": "create_modular_assembly:block/assembly_packager_side_vertical_powered"
+    "5": "create_modular_assembly:block/assembly_packager_side_vertical_running"
   }
 }

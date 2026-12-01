@@ -3,9 +3,14 @@
 package io.github.iscram12.modularassembly.network;
 
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
+import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
 import io.github.iscram12.modularassembly.ModularAssembly;
+import io.github.iscram12.modularassembly.naming.StepNamers;
 import io.github.iscram12.modularassembly.station.AssemblyPackagerBlockEntity;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -20,8 +25,10 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 /**
  * Sets an Assembly Packager's role: a station for {@code station}, or a start station for {@code startRecipe}.
  */
-public record ConfigurePackagerPayload(BlockPos pos, String station, Optional<ResourceLocation> startRecipe)
-    implements CustomPacketPayload {
+public record ConfigurePackagerPayload(BlockPos pos, String station, Optional<ResourceLocation> startRecipe,
+                                       List<String> startChoices) implements CustomPacketPayload {
+
+    private static final int MAX_CHOICES = 8;
 
     public static final Type<ConfigurePackagerPayload> TYPE =
         new Type<>(ResourceLocation.fromNamespaceAndPath(ModularAssembly.MOD_ID, "configure_packager"));
@@ -30,7 +37,20 @@ public record ConfigurePackagerPayload(BlockPos pos, String station, Optional<Re
         BlockPos.STREAM_CODEC, ConfigurePackagerPayload::pos,
         ByteBufCodecs.stringUtf8(128), ConfigurePackagerPayload::station,
         ByteBufCodecs.optional(ResourceLocation.STREAM_CODEC), ConfigurePackagerPayload::startRecipe,
+        ByteBufCodecs.stringUtf8(128).apply(ByteBufCodecs.list(MAX_CHOICES)), ConfigurePackagerPayload::startChoices,
         ConfigurePackagerPayload::new);
+
+    /** Keeps only ingredient words the recipe's steps really offer as choices. */
+    private static List<String> validChoices(SequencedAssemblyRecipe recipe, List<String> requested) {
+        Set<String> offered = new HashSet<>();
+        for (SequencedRecipe<?> step : recipe.getSequence()) {
+            List<StepNamers.Choice> choices = StepNamers.choices(step);
+            if (choices.size() > 1) {
+                choices.forEach(choice -> offered.add(choice.key().ingredient()));
+            }
+        }
+        return requested.stream().filter(offered::contains).distinct().limit(MAX_CHOICES).toList();
+    }
 
     @Override
     public Type<? extends CustomPacketPayload> type() {
@@ -50,12 +70,12 @@ public record ConfigurePackagerPayload(BlockPos pos, String station, Optional<Re
             if (!(level.getBlockEntity(pos) instanceof AssemblyPackagerBlockEntity be)) {
                 return;
             }
-            ResourceLocation start = payload.startRecipe()
-                .filter(id -> level.getRecipeManager().byKey(id)
-                    .map(holder -> holder.value() instanceof SequencedAssemblyRecipe)
-                    .orElse(false))
+            SequencedAssemblyRecipe recipe = payload.startRecipe()
+                .flatMap(id -> level.getRecipeManager().byKey(id))
+                .map(holder -> holder.value() instanceof SequencedAssemblyRecipe sequenced ? sequenced : null)
                 .orElse(null);
-            be.configure(payload.station(), start);
+            ResourceLocation start = recipe != null ? payload.startRecipe().get() : null;
+            be.configure(payload.station(), start, recipe != null ? validChoices(recipe, payload.startChoices()) : List.of());
         });
     }
 }

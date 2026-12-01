@@ -24,7 +24,9 @@ public class AssemblyRouteEvent extends Event implements ICancellableEvent {
         /** Salvage from a failed run, to the scrap address. */
         SCRAP,
         /** A base item, from a start station to the recipe's first step. */
-        START
+        START,
+        /** An item that is not part of any assembly the station knows, to its Address Book's default address. */
+        UNKNOWN
     }
 
     private final Level level;

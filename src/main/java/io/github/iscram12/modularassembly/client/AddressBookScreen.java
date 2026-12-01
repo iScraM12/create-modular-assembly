@@ -1,53 +1,86 @@
-// Create: Modular Assembly - the Address Book's editor.
+// Create: Modular Assembly - the screen of an Address Book.
 // Written with the help of Claude, an AI assistant by Anthropic.
 package io.github.iscram12.modularassembly.client;
 
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
 import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
 import com.simibubi.create.content.trains.station.NoShadowFontWrapper;
-import com.simibubi.create.foundation.gui.AllGuiTextures;
 import com.simibubi.create.foundation.gui.AllIcons;
 import com.simibubi.create.foundation.gui.widget.IconButton;
+import io.github.iscram12.modularassembly.ModularAssembly;
+import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.address.Addresses;
+import io.github.iscram12.modularassembly.book.AddressText;
 import io.github.iscram12.modularassembly.book.BookTable;
-import io.github.iscram12.modularassembly.naming.StepNamers;
+import io.github.iscram12.modularassembly.config.MAConfig;
+import io.github.iscram12.modularassembly.naming.StepNameTable;
 import io.github.iscram12.modularassembly.network.BookPayloads;
 import io.github.iscram12.modularassembly.step.StepReader;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Consumer;
 import net.createmod.catnip.gui.AbstractSimiScreen;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.PageButton;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * Edits one Address Book on Create's clipboard background: its name, the prefix and suffix every address gets (the
- * simple mode), and renames of single steps. Every step address the game's recipes use is listed with a box for its
- * new name; an empty box keeps the automatic name. The book is sent to the server when the screen closes.
+ * Edits one Address Book, drawn as an open book (our own texture, {@code textures/gui/address_book.png}, painted by
+ * {@code tools/textures/paint_book_screen.py}, AI-made). The left page holds the book's name, the prefix and suffix
+ * every address gets, where finished items, scrap and other items go, and examples of the result. The right page
+ * renames: first whole step types ({@code deploy -> dep} for every Deployer step), then single steps; an empty box
+ * keeps the name, and its grey hint shows what the address is now. The book is sent to the server when it closes.
  */
 public class AddressBookScreen extends AbstractSimiScreen {
+    private static final ResourceLocation TEXTURE =
+        ResourceLocation.fromNamespaceAndPath(ModularAssembly.MOD_ID, "textures/gui/address_book.png");
+    private static final int WIDTH = 340;
+    private static final int HEIGHT = 200;
+    /** The ribbon bookmark hangs below the cover. */
+    private static final int RIBBON = 14;
+    private static final int TEXTURE_WIDTH = 512;
+    private static final int TEXTURE_HEIGHT = 256;
+
     private static final int TEXT = 0x311A00;
     private static final int HINT = 0x8D7F6B;
-    private static final int ROWS = 5;
+    private static final int LINE = 0x40311A00;
+
+    /** Left page: labels at LEFT_X, boxes from FIELD_X to the page's right edge. */
+    private static final int LEFT_X = 18;
+    private static final int LEFT_W = 140;
+    private static final int FIELD_X = 62;
+    /** Right page. */
+    private static final int RIGHT_X = 184;
+    private static final int RIGHT_W = 136;
+    private static final int ROWS = 6;
     private static final int ROW_HEIGHT = 22;
-    private static final int FIRST_ROW = 104;
-    private static final int LEFT = 44;
-    private static final int RIGHT = 212;
+    private static final int FIRST_ROW = 34;
+
+    /** One rename on the right page: a whole step type, or a single step address. */
+    private record Row(String key, boolean word) {
+    }
 
     private final UUID id;
     private final BookTable original;
-    private final List<String> steps = new ArrayList<>();
-    private final Map<String, String> renames = new HashMap<>();
+    private final List<Row> rows = new ArrayList<>();
+    private final Map<String, String> renames = new LinkedHashMap<>();
+    private final Map<String, String> words = new LinkedHashMap<>();
     private String name;
     private String prefix;
     private String suffix;
+    private String output;
+    private String scrap;
+    private String unknown;
     private int page;
 
     private final List<EditBox> rowBoxes = new ArrayList<>();
@@ -61,66 +94,98 @@ public class AddressBookScreen extends AbstractSimiScreen {
         this.name = table.name();
         this.prefix = table.prefix();
         this.suffix = table.suffix();
+        this.output = table.output();
+        this.scrap = table.scrap();
+        this.unknown = table.unknown();
         this.renames.putAll(table.renames());
+        this.words.putAll(table.words());
     }
 
     @Override
     protected void init() {
-        setWindowSize(256, 256);
+        setWindowSize(WIDTH, HEIGHT + RIBBON);
         super.init();
         clearWidgets();
-        collectSteps();
+        collectRows();
 
         int x = guiLeft;
         int y = guiTop;
-        EditBox nameBox = box(x + LEFT, y + 34, RIGHT - LEFT, name, BookTable.MAX_NAME);
-        nameBox.setResponder(value -> name = value);
-        EditBox prefixBox = box(x + 90, y + 52, RIGHT - 90, prefix, BookTable.MAX_AFFIX);
-        prefixBox.setResponder(value -> prefix = value);
-        EditBox suffixBox = box(x + 90, y + 64, RIGHT - 90, suffix, BookTable.MAX_AFFIX);
-        suffixBox.setResponder(value -> suffix = value);
+        box(x + LEFT_X, y + 12, LEFT_W, name, BookTable.MAX_NAME, value -> name = value, null);
+        box(x + FIELD_X, y + 32, LEFT_X + LEFT_W - FIELD_X, prefix, BookTable.MAX_AFFIX, value -> prefix = value, null);
+        box(x + FIELD_X, y + 46, LEFT_X + LEFT_W - FIELD_X, suffix, BookTable.MAX_AFFIX, value -> suffix = value, null);
+        box(x + FIELD_X, y + 66, LEFT_X + LEFT_W - FIELD_X, output, BookTable.MAX_PATTERN, value -> output = value,
+            hint(serverPattern(true)));
+        box(x + FIELD_X, y + 80, LEFT_X + LEFT_W - FIELD_X, scrap, BookTable.MAX_PATTERN, value -> scrap = value,
+            hint(serverPattern(false)));
+        box(x + FIELD_X, y + 94, LEFT_X + LEFT_W - FIELD_X, unknown, BookTable.MAX_ADDRESS, value -> unknown = value,
+            hint(Component.translatable("create_modular_assembly.book.unknown_empty").getString()));
 
-        forward = new PageButton(x + 176, y + 229, true, button -> changePage(1), true);
-        backward = new PageButton(x + 53, y + 229, false, button -> changePage(-1), true);
-        addRenderableWidget(forward);
+        backward = new PageButton(x + RIGHT_X - 2, y + HEIGHT - 26, false, button -> changePage(-1), true);
+        forward = new PageButton(x + RIGHT_X + 46, y + HEIGHT - 26, true, button -> changePage(1), true);
         addRenderableWidget(backward);
+        addRenderableWidget(forward);
 
-        IconButton close = new IconButton(x + 234, y + 175, AllIcons.I_CONFIRM);
+        IconButton close = new IconButton(x + RIGHT_X + RIGHT_W - 18, y + HEIGHT - 29, AllIcons.I_CONFIRM);
         close.withCallback(this::onClose);
         addRenderableWidget(close);
 
         buildRows();
     }
 
-    private EditBox box(int x, int y, int width, String value, int maxLength) {
+    private EditBox box(int x, int y, int width, String value, int maxLength, Consumer<String> responder,
+                        Component hint) {
         EditBox box = new EditBox(new NoShadowFontWrapper(font), x, y, width, 10, Component.empty());
         box.setBordered(false);
         box.setMaxLength(maxLength);
         box.setTextColor(TEXT);
         box.setValue(value);
+        box.setResponder(responder);
+        if (hint != null) {
+            box.setHint(hint);
+        }
         addRenderableWidget(box);
         return box;
     }
 
-    /** Every step address the loaded recipes use, in automatic form, sorted. */
-    private void collectSteps() {
-        steps.clear();
-        if (minecraft == null || minecraft.level == null) {
-            return;
+    private static Component hint(String text) {
+        return Component.literal(text).withStyle(Style.EMPTY.withColor(TextColor.fromRgb(HINT)).withItalic(true));
+    }
+
+    /** The server's output or scrap pattern, shown in an empty box. */
+    private static String serverPattern(boolean output) {
+        try {
+            return (output ? MAConfig.OUTPUT_PATTERN : MAConfig.SCRAP_PATTERN).get();
+        } catch (IllegalStateException notLoaded) {
+            return output ? "output/" + AddressText.ITEM : "scrap/" + AddressText.ITEM;
         }
-        TreeSet<String> sorted = new TreeSet<>();
-        for (RecipeHolder<SequencedAssemblyRecipe> holder : StepReader.all(minecraft.level.getRecipeManager())) {
-            for (SequencedRecipe<?> step : holder.value().getSequence()) {
-                sorted.add(Addresses.AUTOMATIC.stepAddress(StepNamers.name(step)));
+    }
+
+    /**
+     * Every step word and every step address the loaded recipes use, in automatic form, sorted. A step with a choice
+     * (Track: iron or zinc nuggets) has an address for each choice. Renames for steps no recipe uses any more stay
+     * listed, so they can be cleared.
+     */
+    private void collectRows() {
+        rows.clear();
+        TreeSet<String> stepWords = new TreeSet<>(words.keySet());
+        TreeSet<String> stepAddresses = new TreeSet<>(renames.keySet());
+        if (minecraft != null && minecraft.level != null) {
+            for (RecipeHolder<SequencedAssemblyRecipe> holder : StepReader.all(minecraft.level.getRecipeManager())) {
+                List<SequencedRecipe<?>> sequence = holder.value().getSequence();
+                for (int index = 0; index < sequence.size(); index++) {
+                    for (StepNameTable.Entry choice : StepNameTable.clientChoices(holder.id(), index, sequence.get(index))) {
+                        stepWords.add(choice.key().step());
+                        stepAddresses.add(Addresses.AUTOMATIC.stepAddress(choice.key()));
+                    }
+                }
             }
         }
-        // Renames of steps no recipe uses any more stay listed, so they can be cleared.
-        sorted.addAll(renames.keySet());
-        steps.addAll(sorted);
+        stepWords.forEach(word -> rows.add(new Row(word, true)));
+        stepAddresses.forEach(address -> rows.add(new Row(address, false)));
     }
 
     private int pages() {
-        return Math.max(1, (steps.size() + ROWS - 1) / ROWS);
+        return Math.max(1, (rows.size() + ROWS - 1) / ROWS);
     }
 
     private void changePage(int delta) {
@@ -131,73 +196,120 @@ public class AddressBookScreen extends AbstractSimiScreen {
     private void buildRows() {
         rowBoxes.forEach(this::removeWidget);
         rowBoxes.clear();
-        for (int row = 0; row < ROWS; row++) {
-            int index = page * ROWS + row;
-            if (index >= steps.size()) {
+        for (int line = 0; line < ROWS; line++) {
+            int index = page * ROWS + line;
+            if (index >= rows.size()) {
                 break;
             }
-            String step = steps.get(index);
-            EditBox box = box(guiLeft + LEFT + 8, guiTop + FIRST_ROW + row * ROW_HEIGHT + 10, RIGHT - LEFT - 8,
-                renames.getOrDefault(step, ""), BookTable.MAX_ADDRESS);
-            box.setResponder(value -> {
-                if (value.isBlank()) {
-                    renames.remove(step);
-                } else {
-                    renames.put(step, value);
-                }
-            });
+            Row row = rows.get(index);
+            Map<String, String> target = row.word() ? words : renames;
+            EditBox box = box(guiLeft + RIGHT_X + 6, guiTop + FIRST_ROW + line * ROW_HEIGHT + 10, RIGHT_W - 6,
+                target.getOrDefault(row.key(), ""), row.word() ? BookTable.MAX_WORD : BookTable.MAX_ADDRESS, value -> {
+                    if (value.isBlank()) {
+                        target.remove(row.key());
+                    } else {
+                        target.put(row.key(), value);
+                    }
+                }, null);
             rowBoxes.add(box);
         }
         forward.visible = page < pages() - 1;
         backward.visible = page > 0;
     }
 
+    /** The book as edited so far, cleaned as the server will clean it. */
+    private BookTable edited() {
+        return new BookTable(name, prefix, suffix, renames, words, output, scrap, unknown).cleaned();
+    }
+
     @Override
     protected void renderWindow(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks) {
         int x = guiLeft;
         int y = guiTop;
-        AllGuiTextures.CLIPBOARD.render(graphics, x, y);
-        graphics.drawString(font, Component.translatable("book.pageIndicator", page + 1, pages()), x + 150, y + 9,
-            0x43ffffff, false);
+        graphics.blit(TEXTURE, x, y, 0, 0, WIDTH, HEIGHT + RIBBON, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+        AddressResolver resolver = Addresses.forBook(edited());
 
-        underline(graphics, x + LEFT, y + 44, RIGHT - LEFT);
-        graphics.drawString(font, Component.translatable("create_modular_assembly.book.prefix"), x + LEFT, y + 52,
-            HINT, false);
-        underline(graphics, x + 90, y + 61, RIGHT - 90);
-        graphics.drawString(font, Component.translatable("create_modular_assembly.book.suffix"), x + LEFT, y + 64,
-            HINT, false);
-        underline(graphics, x + 90, y + 73, RIGHT - 90);
+        // Left page: name, the simple mode, where items go, and what the addresses look like.
+        underline(graphics, x + LEFT_X, y + 22, LEFT_W);
+        label(graphics, "create_modular_assembly.book.prefix", x + LEFT_X, y + 32);
+        underline(graphics, x + FIELD_X, y + 42, LEFT_X + LEFT_W - FIELD_X);
+        label(graphics, "create_modular_assembly.book.suffix", x + LEFT_X, y + 46);
+        underline(graphics, x + FIELD_X, y + 56, LEFT_X + LEFT_W - FIELD_X);
+        label(graphics, "create_modular_assembly.book.output", x + LEFT_X, y + 66);
+        underline(graphics, x + FIELD_X, y + 76, LEFT_X + LEFT_W - FIELD_X);
+        label(graphics, "create_modular_assembly.book.scrap", x + LEFT_X, y + 80);
+        underline(graphics, x + FIELD_X, y + 90, LEFT_X + LEFT_W - FIELD_X);
+        label(graphics, "create_modular_assembly.book.unknown", x + LEFT_X, y + 94);
+        underline(graphics, x + FIELD_X, y + 104, LEFT_X + LEFT_W - FIELD_X);
 
-        String example = BookTable.clean(prefix, BookTable.MAX_AFFIX) + "deploy/cogwheel"
-            + BookTable.clean(suffix, BookTable.MAX_AFFIX);
-        graphics.drawString(font, font.plainSubstrByWidth(Component.translatable("create_modular_assembly.book.example",
-            example).getString(), RIGHT - LEFT), x + LEFT, y + 78, HINT, false);
-        graphics.drawString(font, Component.translatable("create_modular_assembly.book.renames"), x + LEFT, y + 92,
+        graphics.drawString(font, Component.translatable("create_modular_assembly.book.examples"), x + LEFT_X,
+            y + 114, TEXT, false);
+        String others = resolver.unknownAddress();
+        example(graphics, "create_modular_assembly.book.example_step", resolver.fromAutomatic("deploy/cogwheel"),
+            x + LEFT_X, y + 126);
+        example(graphics, "create_modular_assembly.book.example_output", resolver.outputAddress("track"), x + LEFT_X,
+            y + 138);
+        example(graphics, "create_modular_assembly.book.example_scrap", resolver.scrapAddress("iron_nugget"),
+            x + LEFT_X, y + 150);
+        example(graphics, "create_modular_assembly.book.example_unknown", others.isEmpty()
+            ? Component.translatable("create_modular_assembly.book.unknown_empty").getString() : others,
+            x + LEFT_X, y + 162);
+        graphics.drawString(font, font.plainSubstrByWidth(
+            Component.translatable("create_modular_assembly.book.link_hint").getString(), LEFT_W), x + LEFT_X,
+            y + HEIGHT - 22, HINT, false);
+
+        // Right page: renames, each with the address it gives now as the box's hint.
+        graphics.drawString(font, Component.translatable("create_modular_assembly.book.renames"), x + RIGHT_X, y + 12,
             TEXT, false);
-
-        for (int row = 0; row < ROWS; row++) {
-            int index = page * ROWS + row;
-            if (index >= steps.size()) {
-                break;
-            }
-            int rowY = y + FIRST_ROW + row * ROW_HEIGHT;
-            graphics.drawString(font, font.plainSubstrByWidth(steps.get(index) + " →", RIGHT - LEFT), x + LEFT,
-                rowY, HINT, false);
-            underline(graphics, x + LEFT + 8, rowY + 19, RIGHT - LEFT - 8);
+        graphics.drawString(font, font.plainSubstrByWidth(
+            Component.translatable("create_modular_assembly.book.renames_hint").getString(), RIGHT_W), x + RIGHT_X,
+            y + 22, HINT, false);
+        for (int line = 0; line < rowBoxes.size(); line++) {
+            Row row = rows.get(page * ROWS + line);
+            int rowY = y + FIRST_ROW + line * ROW_HEIGHT;
+            String label = row.word()
+                ? Component.translatable("create_modular_assembly.book.word_row", row.key()).getString()
+                : row.key();
+            graphics.drawString(font, trimmed(label, RIGHT_W), x + RIGHT_X, rowY, HINT, false);
+            underline(graphics, x + RIGHT_X + 6, rowY + 20, RIGHT_W - 6);
+            String now = row.word() ? row.key() : resolver.fromAutomatic(row.key());
+            rowBoxes.get(line).setHint(hint(trimmed(now, RIGHT_W - 6)));
         }
-        if (steps.isEmpty()) {
-            graphics.drawString(font, Component.translatable("create_modular_assembly.book.no_steps"), x + LEFT,
+        if (rows.isEmpty()) {
+            graphics.drawString(font, Component.translatable("create_modular_assembly.book.no_steps"), x + RIGHT_X,
                 y + FIRST_ROW, HINT, false);
         }
+        String pageText = (page + 1) + "/" + pages();
+        graphics.drawString(font, pageText, x + RIGHT_X + 33 - font.width(pageText) / 2, y + HEIGHT - 23, HINT, false);
+    }
+
+    private void label(GuiGraphics graphics, String key, int x, int y) {
+        graphics.drawString(font, Component.translatable(key), x, y, HINT, false);
+    }
+
+    /** One example line: a grey label and the address it becomes. */
+    private void example(GuiGraphics graphics, String key, String address, int x, int y) {
+        Component label = Component.translatable(key);
+        int labelWidth = FIELD_X - LEFT_X;
+        graphics.drawString(font, label, x, y, HINT, false);
+        graphics.drawString(font, trimmed(address, LEFT_W - labelWidth), x + labelWidth, y, TEXT, false);
+    }
+
+    /** Text cut to a width, ending in "..." when it was cut. */
+    private String trimmed(String text, int width) {
+        if (font.width(text) <= width) {
+            return text;
+        }
+        return font.plainSubstrByWidth(text, width - font.width("...")) + "...";
     }
 
     private static void underline(GuiGraphics graphics, int x, int y, int width) {
-        graphics.fill(x, y, x + width, y + 1, 0x40311A00);
+        graphics.fill(x, y, x + width, y + 1, LINE);
     }
 
     @Override
     public void removed() {
-        BookTable edited = new BookTable(name, prefix, suffix, renames).cleaned();
+        BookTable edited = edited();
         if (!edited.equals(original.cleaned())) {
             PacketDistributor.sendToServer(new BookPayloads.UpdateBook(id, edited));
         }

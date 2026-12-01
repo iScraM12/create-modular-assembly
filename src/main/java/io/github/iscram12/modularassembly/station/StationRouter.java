@@ -5,12 +5,15 @@ package io.github.iscram12.modularassembly.station;
 import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.content.processing.recipe.ProcessingOutput;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
+import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
 import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.api.AssemblyRouteEvent;
+import io.github.iscram12.modularassembly.naming.StepKey;
 import io.github.iscram12.modularassembly.naming.StepNamers;
 import io.github.iscram12.modularassembly.naming.TokenIndex;
 import io.github.iscram12.modularassembly.step.AssemblyStep;
 import io.github.iscram12.modularassembly.step.StepReader;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.HolderLookup;
@@ -44,7 +47,7 @@ public final class StationRouter {
         STAY,
         /** Pack the item and send it to {@link Route#address()}. */
         SEND,
-        /** Not an item this station knows what to do with; leave it alone. */
+        /** Not an item this station knows what to do with, and its Address Book names no default: leave it alone. */
         IGNORE
     }
 
@@ -55,17 +58,27 @@ public final class StationRouter {
      * @param exit      true for a packager that only sends items on (at a Saw's output), false for a station with a
      *                  machine
      * @param resolver  how this packager names addresses: automatic, or by its Address Book
+     * @param choices   the ingredient words picked for the item in front of the packager, where a step offers a
+     *                  choice (Track: {@code nuggets_zinc}); they came with its package from the start station
      */
-    public record Role(Set<String> addresses, boolean exit, AddressResolver resolver) {
+    public record Role(Set<String> addresses, boolean exit, AddressResolver resolver, List<String> choices) {
+        public Role {
+            choices = List.copyOf(choices);
+        }
+
         public static Role station(String address, AddressResolver resolver) {
-            return new Role(address.isEmpty() ? Set.of() : Set.of(address), false, resolver);
+            return new Role(address.isEmpty() ? Set.of() : Set.of(address), false, resolver, List.of());
+        }
+
+        public Role withChoices(List<String> newChoices) {
+            return new Role(addresses, exit, resolver, newChoices);
         }
     }
 
     /**
      * @param address the next address, for STAY and SEND
      * @param recipe  the recipe of an incomplete item, so the station can tell its finished product from scrap later
-     * @param kind    why a SEND goes out: to a step, to output or to scrap
+     * @param kind    why a SEND goes out: to a step, to output, to scrap, or to the book's default address
      */
     public record Route(Action action, @Nullable String address, @Nullable ResourceLocation recipe,
                         @Nullable AssemblyRouteEvent.Kind kind) {
@@ -82,20 +95,19 @@ public final class StationRouter {
         Optional<AssemblyStep> next = StepReader.next(recipes, stack);
         if (next.isPresent()) {
             AssemblyStep step = next.get();
-            String address = resolver.stepAddress(StepNamers.name(step.next()));
-            boolean stay = !role.exit() && role.addresses().contains(address);
+            String address = stepAddress(role, step.next());
+            boolean stay = !role.exit() && doesHere(role, step.next());
             return new Route(stay ? Action.STAY : Action.SEND, address, step.recipeId(), AssemblyRouteEvent.Kind.STEP);
         }
         if (stack.has(AllDataComponents.SEQUENCED_ASSEMBLY)) {
             // Assembly data for a recipe that no longer exists (a removed or changed recipe).
-            return Route.IGNORE;
+            return unknown(role);
         }
 
         if (!role.exit()) {
             for (AssemblyStep first : StepReader.firstSteps(recipes, stack)) {
-                String address = resolver.stepAddress(StepNamers.name(first.next()));
-                if (role.addresses().contains(address)) {
-                    return new Route(Action.STAY, address, null, null);
+                if (doesHere(role, first.next())) {
+                    return new Route(Action.STAY, stepAddress(role, first.next()), null, null);
                 }
             }
         }
@@ -121,12 +133,51 @@ public final class StationRouter {
             if (recipe.getSequence().isEmpty() || !ItemStack.isSameItem(recipe.getResultItem(registries), stack)) {
                 continue;
             }
-            if (role.addresses().contains(resolver.stepAddress(StepNamers.name(recipe.getSequence().getLast())))) {
+            if (doesHere(role, recipe.getSequence().getLast())) {
                 String word = TokenIndex.item(BuiltInRegistries.ITEM.getKey(stack.getItem()));
                 return new Route(Action.SEND, resolver.outputAddress(word), null, AssemblyRouteEvent.Kind.OUTPUT);
             }
         }
-        return Route.IGNORE;
+        return unknown(role);
+    }
+
+    /** Anything else goes to the Address Book's default address, if it names one; otherwise it blocks the station. */
+    private static Route unknown(Role role) {
+        String address = role.resolver().unknownAddress();
+        return address.isEmpty() ? Route.IGNORE
+            : new Route(Action.SEND, address, null, AssemblyRouteEvent.Kind.UNKNOWN);
+    }
+
+    /** The name a step has for this item: the choice picked for it (zinc nuggets), else the first choice. */
+    public static StepKey pick(SequencedRecipe<?> step, List<String> choices) {
+        for (StepNamers.Choice choice : StepNamers.choices(step)) {
+            if (choice.pickedIn(choices)) {
+                return choice.key();
+            }
+        }
+        return StepNamers.name(step);
+    }
+
+    /** The address a step is sent to, for the item in front of this packager. */
+    public static String stepAddress(Role role, SequencedRecipe<?> step) {
+        return role.resolver().stepAddress(pick(step, role.choices()));
+    }
+
+    /**
+     * Whether this station does the step for the item in front of it: the choice picked for the item is done here,
+     * or, when nothing was picked for this step, any of its choices is (a zinc-nugget station also takes a Track item
+     * put down by hand).
+     */
+    public static boolean doesHere(Role role, SequencedRecipe<?> step) {
+        List<StepNamers.Choice> all = StepNamers.choices(step);
+        boolean picked = all.stream().anyMatch(choice -> choice.pickedIn(role.choices()));
+        for (StepNamers.Choice choice : all) {
+            if ((!picked || choice.pickedIn(role.choices()))
+                && role.addresses().contains(role.resolver().stepAddress(choice.key()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -141,7 +192,7 @@ public final class StationRouter {
             return next.get().recipeId();
         }
         for (AssemblyStep first : StepReader.firstSteps(recipes, stack)) {
-            if (role.addresses().contains(role.resolver().stepAddress(StepNamers.name(first.next())))) {
+            if (doesHere(role, first.next())) {
                 return first.recipeId();
             }
         }

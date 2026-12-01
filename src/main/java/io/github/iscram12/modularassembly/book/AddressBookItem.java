@@ -2,6 +2,7 @@
 // Written with the help of Claude, an AI assistant by Anthropic.
 package io.github.iscram12.modularassembly.book;
 
+import io.github.iscram12.modularassembly.address.Addresses;
 import io.github.iscram12.modularassembly.network.BookPayloads;
 import io.github.iscram12.modularassembly.registry.MADataComponents;
 import io.github.iscram12.modularassembly.station.AssemblyPackagerBlockEntity;
@@ -92,12 +93,17 @@ public class AddressBookItem extends Item {
             return;
         }
         tooltip.add(Component.literal(table.name()).withStyle(ChatFormatting.GOLD));
-        if (!table.prefix().isEmpty() || !table.suffix().isEmpty()) {
-            tooltip.add(Component.translatable("create_modular_assembly.book.tooltip_affix",
-                table.prefix() + "deploy/cogwheel" + table.suffix()).withStyle(ChatFormatting.GRAY));
+        String example = Addresses.forBook(table).fromAutomatic("deploy/cogwheel");
+        if (!example.equals("deploy/cogwheel")) {
+            tooltip.add(Component.translatable("create_modular_assembly.book.tooltip_affix", example)
+                .withStyle(ChatFormatting.GRAY));
         }
-        tooltip.add(Component.translatable("create_modular_assembly.book.tooltip_renames", table.renames().size())
-            .withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("create_modular_assembly.book.tooltip_renames",
+            table.renames().size() + table.words().size()).withStyle(ChatFormatting.GRAY));
+        if (!table.unknown().isEmpty()) {
+            tooltip.add(Component.translatable("create_modular_assembly.book.tooltip_unknown",
+                Addresses.forBook(table).unknownAddress()).withStyle(ChatFormatting.GRAY));
+        }
         if (flag.isAdvanced()) {
             tooltip.add(Component.literal(id.toString()).withStyle(ChatFormatting.DARK_GRAY));
         }

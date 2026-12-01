@@ -14,6 +14,7 @@ import com.simibubi.create.content.logistics.packager.PackagerBlockEntity;
 import com.simibubi.create.content.logistics.packager.PackagerItemHandler;
 import com.simibubi.create.content.logistics.packager.PackagingRequest;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
+import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
 import io.github.iscram12.modularassembly.ModularAssembly;
 import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.address.Addresses;
@@ -21,13 +22,18 @@ import io.github.iscram12.modularassembly.api.AssemblyRouteEvent;
 import io.github.iscram12.modularassembly.book.AddressBooks;
 import io.github.iscram12.modularassembly.book.BookTable;
 import io.github.iscram12.modularassembly.config.MAConfig;
+import io.github.iscram12.modularassembly.naming.StepNameTable;
 import io.github.iscram12.modularassembly.naming.StepNamers;
 import io.github.iscram12.modularassembly.registry.MABlockEntityTypes;
+import io.github.iscram12.modularassembly.registry.MADataComponents;
 import io.github.iscram12.modularassembly.station.StationRouter.Action;
 import io.github.iscram12.modularassembly.station.StationRouter.Role;
 import io.github.iscram12.modularassembly.station.StationRouter.Route;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
@@ -35,6 +41,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
@@ -85,6 +94,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     @Nullable
     private ResourceLocation lastRecipe;
     private String lastSentAddress = "";
+    /** The ingredient choices of the item in front of the packager, from its package (see {@link StationRouter.Role}). */
+    private List<String> choices = List.of();
+    /** On a start station: the choices it sends with every base item (Track: zinc instead of iron nuggets). */
+    private List<String> startChoices = List.of();
     /** What the station last left for its machine, to put back progress the machine drops ({@link ProgressRepair}). */
     @Nullable
     private ProgressRepair.Placed placed;
@@ -139,6 +152,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     }
 
     @Nullable
+    public List<String> getStartChoices() {
+        return startChoices;
+    }
+
     public ResourceLocation getStartRecipe() {
         return startRecipe;
     }
@@ -167,16 +184,17 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (address.equals(stationAddress) && startRecipe == null) {
             return;
         }
-        configure(address, null);
+        configure(address, null, List.of());
     }
 
     /**
      * Applies what the player chose in the screen: a start recipe makes this a start station (and drops the step
      * address), otherwise it is a station for the given step, or unset when the step is empty.
      */
-    public void configure(String station, @Nullable ResourceLocation start) {
+    public void configure(String station, @Nullable ResourceLocation start, List<String> newStartChoices) {
         String previousStation = effectiveStation();
         startRecipe = start;
+        startChoices = start != null ? List.copyOf(newStartChoices) : List.of();
         stationAddress = start != null ? "" : station;
         lastIgnored = ItemStack.EMPTY;
         if (start != null) {
@@ -277,7 +295,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     private Role role(RecipeManager recipes, boolean exit) {
         AddressResolver resolver = resolver();
         if (!exit) {
-            return Role.station(effectiveStation(), resolver);
+            return Role.station(effectiveStation(), resolver).withChoices(choices);
         }
         Set<String> addresses = new HashSet<>();
         for (String automatic : StationAssignment.candidates(recipes, AllBlocks.MECHANICAL_SAW.asStack())) {
@@ -286,7 +304,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (!stationAddress.isEmpty()) {
             addresses.add(effectiveStation());
         }
-        return new Role(addresses, true, resolver);
+        return new Role(addresses, true, resolver, choices);
     }
 
     private String label(boolean exit) {
@@ -361,7 +379,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             setStatus(Component.translatable("create_modular_assembly.start.no_inventory").withStyle(ChatFormatting.RED));
             return;
         }
-        String firstStep = resolver().stepAddress(StepNamers.name(recipe.getSequence().getFirst()));
+        String firstStep = resolver().stepAddress(StationRouter.pick(recipe.getSequence().getFirst(), startChoices));
         Ingredient base = recipe.getIngredient();
         int total = 0;
         int firstSlot = -1;
@@ -396,7 +414,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             return;
         }
         item = inventory.extractItem(firstSlot, 1, false);
-        send(item, address, "Start " + startRecipe);
+        send(item, address, startChoices, "Start " + startRecipe);
     }
 
     private static Component baseName(Ingredient base) {
@@ -463,13 +481,14 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                 continue;
             }
             item = inventory.extractItem(slot, 1, false);
-            send(item, address, label);
+            send(item, address, choices, label);
             return;
         }
-        if (mayPack && empty && (lastRecipe != null || !lastIgnored.isEmpty() || placed != null)) {
+        if (mayPack && empty && (lastRecipe != null || !lastIgnored.isEmpty() || placed != null || !choices.isEmpty())) {
             lastRecipe = null;
             lastIgnored = ItemStack.EMPTY;
             placed = null;
+            choices = List.of();
             setChanged();
         }
     }
@@ -533,9 +552,13 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         }
     }
 
-    private void send(ItemStack item, String address, String label) {
+    private void send(ItemStack item, String address, List<String> itemChoices, String label) {
         ItemStack box = PackageItem.containing(List.of(item));
         PackageItem.addAddress(box, address);
+        if (!itemChoices.isEmpty()) {
+            // The choices travel with the package, so the next stations pick the same alternatives.
+            box.set(MADataComponents.CHOICES.get(), itemChoices);
+        }
         heldBox = box;
         animationInward = false;
         animationTicks = CYCLE;
@@ -580,11 +603,12 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             lastRecipe = null;
             lastIgnored = ItemStack.EMPTY;
             placed = null;
+            choices = List.copyOf(box.getOrDefault(MADataComponents.CHOICES.get(), List.of()));
             for (int slot = 0; slot < contents.getSlots() && lastRecipe == null; slot++) {
                 ItemStack stack = contents.getStackInSlot(slot);
                 if (!stack.isEmpty()) {
                     lastRecipe = StationRouter.recipeOnArrival(level.getRecipeManager(),
-                        Role.station(effectiveStation(), resolver()), stack);
+                        Role.station(effectiveStation(), resolver()).withChoices(choices), stack);
                     if (lastRecipe != null) {
                         placed = new ProgressRepair.Placed(lastRecipe, stack.copyWithCount(1));
                     }
@@ -619,6 +643,12 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         statusJson = json;
         status = newStatus;
         sendData();
+        BlockState state = getBlockState();
+        boolean running = isRunning();
+        if (state.hasProperty(AssemblyPackagerBlock.RUNNING) && state.getValue(AssemblyPackagerBlock.RUNNING) != running) {
+            // Only the model changes (the side lamps), so neighbours need no update.
+            level.setBlock(worldPosition, state.setValue(AssemblyPackagerBlock.RUNNING, running), Block.UPDATE_CLIENTS);
+        }
     }
 
     private Component stationStatus(@Nullable SawBlockEntity saw) {
@@ -688,12 +718,35 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         return Component.translatable("create_modular_assembly.role.none");
     }
 
+    /** On a start station: the names of the picked ingredient choices (Zinc Nugget). */
+    private List<Component> startChoiceNames() {
+        SequencedAssemblyRecipe recipe = level != null && !startChoices.isEmpty() ? startRecipeValue(level) : null;
+        if (recipe == null) {
+            return List.of();
+        }
+        Map<String, Component> names = new LinkedHashMap<>();
+        List<SequencedRecipe<?>> sequence = recipe.getSequence();
+        for (int index = 0; index < sequence.size(); index++) {
+            // Goggles draw on the client, so the names come from the server's table.
+            for (StepNameTable.Entry choice : StepNameTable.clientChoices(startRecipe, index, sequence.get(index))) {
+                if (choice.pickedIn(startChoices) && !choice.iconStack().isEmpty()) {
+                    names.putIfAbsent(choice.key().ingredient(), choice.iconStack().getHoverName());
+                }
+            }
+        }
+        return List.copyOf(names.values());
+    }
+
     @Override
     public boolean addToGoggleTooltip(List<Component> tooltip, boolean isPlayerSneaking) {
         tooltip.add(Component.literal(INDENT).append(Component.translatable("block.create_modular_assembly.assembly_packager")));
         tooltip.add(Component.literal(INDENT).append(roleText().copy().withStyle(ChatFormatting.GOLD)));
         if (!status.getString().isEmpty()) {
             tooltip.add(Component.literal(INDENT).append(status));
+        }
+        for (Component choice : startChoiceNames()) {
+            tooltip.add(Component.literal(INDENT).append(Component.translatable(
+                "create_modular_assembly.goggles.choices", choice).withStyle(ChatFormatting.GRAY)));
         }
         if (!lastSentAddress.isEmpty()) {
             tooltip.add(Component.literal(INDENT).append(Component.translatable(
@@ -718,7 +771,9 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         startRecipe = tag.contains("StartRecipe") ? ResourceLocation.tryParse(tag.getString("StartRecipe")) : null;
         lastSentAddress = tag.getString("LastSentAddress");
         lastRecipe = tag.contains("LastRecipe") ? ResourceLocation.tryParse(tag.getString("LastRecipe")) : null;
+        startChoices = readStrings(tag.getList("StartChoices", Tag.TAG_STRING));
         if (!clientPacket) {
+            choices = readStrings(tag.getList("Choices", Tag.TAG_STRING));
             placed = null;
             CompoundTag placedTag = tag.getCompound("Placed");
             ResourceLocation placedRecipe = ResourceLocation.tryParse(placedTag.getString("Recipe"));
@@ -749,6 +804,12 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (lastRecipe != null) {
             tag.putString("LastRecipe", lastRecipe.toString());
         }
+        if (!startChoices.isEmpty()) {
+            tag.put("StartChoices", writeStrings(startChoices));
+        }
+        if (!clientPacket && !choices.isEmpty()) {
+            tag.put("Choices", writeStrings(choices));
+        }
         if (!clientPacket && placed != null) {
             CompoundTag placedTag = new CompoundTag();
             placedTag.putString("Recipe", placed.recipe().toString());
@@ -758,5 +819,19 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (clientPacket && !statusJson.isEmpty()) {
             tag.putString("Status", statusJson);
         }
+    }
+
+    private static List<String> readStrings(ListTag list) {
+        List<String> strings = new ArrayList<>();
+        for (int i = 0; i < list.size(); i++) {
+            strings.add(list.getString(i));
+        }
+        return List.copyOf(strings);
+    }
+
+    private static ListTag writeStrings(List<String> strings) {
+        ListTag list = new ListTag();
+        strings.forEach(string -> list.add(StringTag.valueOf(string)));
+        return list;
     }
 }

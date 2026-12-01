@@ -8,7 +8,6 @@ import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe.SequencedAssembly;
 import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
 import io.github.iscram12.modularassembly.ModularAssembly;
-import io.github.iscram12.modularassembly.naming.StepNamers;
 import io.github.iscram12.modularassembly.station.StationRouter.Role;
 import java.util.List;
 import java.util.Set;
@@ -87,7 +86,7 @@ final class ProgressRepair {
         }
         int counter = progress != null ? progress.step() : 0;
         SequencedRecipe<?> step = recipe.getSequence().get(counter % recipe.getSequence().size());
-        if (!role.addresses().contains(role.resolver().stepAddress(StepNamers.name(step)))) {
+        if (!StationRouter.doesHere(role, step)) {
             return null;
         }
         ItemStack result = createResult(level, placed, step);

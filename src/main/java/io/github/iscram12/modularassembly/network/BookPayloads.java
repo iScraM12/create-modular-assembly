@@ -6,6 +6,7 @@ import io.github.iscram12.modularassembly.ModularAssembly;
 import io.github.iscram12.modularassembly.book.AddressBooks;
 import io.github.iscram12.modularassembly.book.BookTable;
 import io.github.iscram12.modularassembly.client.ClientHooks;
+import io.github.iscram12.modularassembly.naming.StepNameTable;
 import io.github.iscram12.modularassembly.naming.StepTypes;
 import io.github.iscram12.modularassembly.registry.MADataComponents;
 import java.util.ArrayList;
@@ -81,6 +82,19 @@ public final class BookPayloads {
     }
 
     /** Server to client: the datapack step types, so screens name steps like the server. */
+    /** The server's step names ({@link StepNameTable}), so client screens show the addresses stations really use. */
+    public record SyncStepNames(Map<ResourceLocation, List<List<StepNameTable.Entry>>> table)
+        implements CustomPacketPayload {
+        public static final Type<SyncStepNames> TYPE = payloadType("sync_step_names");
+        public static final StreamCodec<RegistryFriendlyByteBuf, SyncStepNames> STREAM_CODEC = StreamCodec.composite(
+            StepNameTable.STREAM_CODEC, SyncStepNames::table, SyncStepNames::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     public record SyncStepTypes(List<StepTypes.Definition> definitions) implements CustomPacketPayload {
         public static final Type<SyncStepTypes> TYPE = payloadType("sync_step_types");
         public static final StreamCodec<RegistryFriendlyByteBuf, SyncStepTypes> STREAM_CODEC = StreamCodec.composite(
@@ -106,6 +120,8 @@ public final class BookPayloads {
             payload.definitions().forEach(definition -> definitions.put(definition.recipeType(), definition));
             StepTypes.set(definitions);
         }));
+        registrar.playToClient(SyncStepNames.TYPE, SyncStepNames.STREAM_CODEC,
+            (payload, context) -> context.enqueueWork(() -> StepNameTable.setClient(payload.table())));
         registrar.playToServer(UpdateBook.TYPE, UpdateBook.STREAM_CODEC, BookPayloads::handleUpdate);
     }
 
@@ -139,12 +155,15 @@ public final class BookPayloads {
         PacketDistributor.sendToPlayer(player, new OpenEditor(id, table != null ? table : BookTable.named(BookTable.DEFAULT_NAME)));
     }
 
-    /** At login and after /reload: the step types and all books. */
+    /** At login and after /reload: the step types, the step names and all books. */
     public static void onDatapackSync(OnDatapackSyncEvent event) {
+        MinecraftServer server = event.getPlayerList().getServer();
         SyncStepTypes stepTypes = new SyncStepTypes(new ArrayList<>(StepTypes.all().values()));
-        SyncBooks books = new SyncBooks(AddressBooks.get(event.getPlayerList().getServer()).tables(), true);
+        SyncStepNames stepNames = new SyncStepNames(StepNameTable.build(server.getRecipeManager()));
+        SyncBooks books = new SyncBooks(AddressBooks.get(server).tables(), true);
         event.getRelevantPlayers().forEach(player -> {
             PacketDistributor.sendToPlayer(player, stepTypes);
+            PacketDistributor.sendToPlayer(player, stepNames);
             PacketDistributor.sendToPlayer(player, books);
         });
     }

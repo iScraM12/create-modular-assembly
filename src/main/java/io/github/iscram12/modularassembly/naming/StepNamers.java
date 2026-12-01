@@ -6,10 +6,15 @@ import com.simibubi.create.content.processing.recipe.ProcessingRecipe;
 import com.simibubi.create.content.processing.sequenced.IAssemblyRecipe;
 import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -58,6 +63,67 @@ public final class StepNamers {
                 definition.ingredient() ? automatic.ingredient() : null);
         }
         return automatic;
+    }
+
+    /** One way to do a step whose item ingredient offers a choice: its name and what it takes. */
+    public record Choice(StepKey key, @Nullable Ingredient ingredient) {
+        /** Whether this choice's ingredient word is among the picked ones. */
+        public boolean pickedIn(Collection<String> picks) {
+            return key.ingredient() != null && picks.contains(key.ingredient());
+        }
+    }
+
+    /**
+     * A step's names, one for each choice its first item ingredient offers: Create's Track takes iron or zinc nuggets,
+     * so its Deployer steps are {@code deploy/nuggets_iron} and {@code deploy/nuggets_zinc}. The first is always
+     * {@link #name}; a step without a choice, or one a mod or datapack names differently, has only that one.
+     */
+    public static List<Choice> choices(SequencedRecipe<?> step) {
+        StepKey key = name(step);
+        Ingredient first = key.ingredient() == null ? null : firstItemIngredient(step.getAsAssemblyRecipe());
+        if (first == null) {
+            return List.of(new Choice(key, null));
+        }
+        List<Choice> choices = new ArrayList<>();
+        Set<String> words = new HashSet<>();
+        for (Ingredient option : options(first)) {
+            String word = itemIngredientWord(option);
+            if (word != null && words.add(word)) {
+                choices.add(new Choice(new StepKey(key.step(), word), option));
+            }
+        }
+        if (choices.size() < 2 || !choices.getFirst().key().equals(key)) {
+            return List.of(new Choice(key, null));
+        }
+        return List.copyOf(choices);
+    }
+
+    /** The choices an ingredient offers: the children of a compound one, the values of a list, or itself. */
+    static List<Ingredient> options(Ingredient ingredient) {
+        if (ingredient.isCustom() && ingredient.getCustomIngredient() instanceof CompoundIngredient compound) {
+            List<Ingredient> options = new ArrayList<>();
+            for (Ingredient child : compound.children()) {
+                options.addAll(options(child));
+            }
+            return options;
+        }
+        if (!ingredient.isCustom() && ingredient.getValues().length > 1) {
+            return Arrays.stream(ingredient.getValues()).map(value -> Ingredient.fromValues(Stream.of(value))).toList();
+        }
+        return List.of(ingredient);
+    }
+
+    /** The item ingredient that gives a step its ingredient word, if an item ingredient does. */
+    @Nullable
+    static Ingredient firstItemIngredient(IAssemblyRecipe assembly) {
+        List<Ingredient> items = new ArrayList<>();
+        assembly.addAssemblyIngredients(items);
+        for (Ingredient ingredient : items) {
+            if (itemIngredientWord(ingredient) != null) {
+                return ingredient;
+            }
+        }
+        return null;
     }
 
     /** The automatic name, from the recipe type and the step's first ingredient. */

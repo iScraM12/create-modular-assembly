@@ -8,7 +8,7 @@ An **Assembly Packager** at each station reads which step an incomplete item nee
 
 ## The Assembly Packager
 
-Crafted shapeless from Create's Packager and an Electron Tube. It looks like Create's Packager in brass, with the Repackager's tray and a rose-quartz lens in the hatch's iris for the Electron Tube. The lens glows while the station is set up and running, and goes dark when it is not set, paused by redstone, out of base items, blocked by an item it does not know, or has a setup problem.
+Crafted shapeless from Create's Packager and an Electron Tube. It looks like Create's Packager in brass, with the Repackager's tray and a rose-quartz lens in the hatch's iris for the Electron Tube. The lens and the redstone lamps on the side panels light up while the station is set up and running, and go dark when it is not set, paused by redstone, out of base items, blocked by an item it does not know, or has a setup problem.
 
 A station is a Depot with Create's machine for one step (a Deployer, Mechanical Press or Spout above it), an Assembly Packager facing away from the Depot, and a Frogport on top of the packager.
 
@@ -17,15 +17,24 @@ A station is a Depot with Create's machine for one step (a Deployer, Mechanical 
 - **Goggles:** Engineer's Goggles show the station or start recipe, what it is doing and the last address it sent to.
 - **How it works:** the packager unpacks the next package only when the Depot is empty, leaves the item there while the station's machine still has work on it (also for repeated steps, like the Sturdy Sheet's two presses), then packs it alone and addresses it to the station of its next step. Finished items go to the output address, failed ones to the scrap address.
 - **Start station:** an Assembly Packager in front of a chest or vault with base items, its recipe picked in the screen (play button). It sends one base item at a time to the recipe's first step, about one a second; a redstone signal pauses it, so a Threshold Switch at your output storage can stop it. Its Frogport needs no address. Base items put by hand on the first station's Depot work too.
+- **Choosing an ingredient:** some steps take one of several items, like the Track's Deployer steps (iron or zinc nuggets). Each choice is a station address of its own (`deploy/nuggets_iron`, `deploy/nuggets_zinc`); click a packager with zinc nuggets to make it the zinc station. On a start station, the button right of the recipe list picks which one the recipe uses; the choice travels with each package, so every station along the way sends the item to the chosen station. Without a choice (items put down by hand) the first one is used, and a station takes any item it can do.
 - **Cutting station:** Create's Mechanical Saw does not cut on a Depot, so a cutting station is a row of four blocks: Assembly Packager A, a Mechanical Saw facing up, a Depot, Assembly Packager B. Click A with the Mechanical Saw (station `cut`) and put a Frogport on it; A puts each item into the Saw. The Saw pushes the cut item onto the Depot, and B sends it on. B needs no setting: it sees the Saw feeding its Depot, never takes packages in, and its own Frogport (needed to send) stays without an address. The Saw has to spin so it pushes items toward the Depot; if it pushes them back, A's status says so.
 
 ## Address Book
 
-Crafted shapeless from a Book and Cardboard. Right-click it to write it: a name, a **prefix** and **suffix** for every address (the simple mode: prefix `f1/` turns `deploy/cogwheel` into `f1/deploy/cogwheel` and output into `f1/output/...`), and new names for single steps (`deploy/cogwheel` -> `gears`).
+Crafted shapeless from a Book and Cardboard. Right-click it to open it. The left page holds:
+
+- a name;
+- a **prefix** and **suffix** for every address the book makes (the simple mode: prefix `f1/` turns `deploy/cogwheel` into `f1/deploy/cogwheel` and output into `f1/output/...`);
+- **Output** and **Scrap**: where finished items and scrap go, with `{item}` standing for the item (`storage/{item}`, or just `storage`); empty uses the server's patterns;
+- **Others**: where a station sends items that are not part of any assembly it knows; empty leaves them on the Depot, where they block the station;
+- examples of the resulting addresses.
+
+The right page renames: first whole step types (`deploy` -> `dep` turns every Deployer step into `dep/...`), then single steps (`deploy/cogwheel` -> `gears`, which wins over the type). An empty box keeps the name; its grey hint shows the address as it is now.
 
 Click an Assembly Packager with the book to link it; the book is not used up, so one book can be clicked into every packager of a factory. Linked packagers use the book's names, and editing the book changes them all at once, including the Frogports they named. Sneak-click a packager with the book to unlink it. Packagers without a book keep the automatic addresses. All stations of one line need the same book, or their names will not match.
 
-Operators can also edit books from the console: `/modularassembly book <id> show|name|prefix|suffix|rename|unrename` (the id is in the book's tooltip with F3+H).
+Operators can also edit books from the console: `/modularassembly book <id> show|name|prefix|suffix|output|scrap|default|rename|unrename|word|unword` (the id is in the book's tooltip with F3+H).
 
 ## For pack makers: datapack step types
 
@@ -83,7 +92,7 @@ The jar lands in `build/libs/`. GitHub Actions builds every push to `main`; the 
 
 ## Made with AI
 
-This mod is written with the help of Claude, an AI assistant by Anthropic, under the direction of iScraM12. Code and documentation are AI-assisted; every release is tested in game before it ships. The textures (the brass frame and side panels, the hatch lens, the Address Book and the station screen) are AI-made: drawn pixel by pixel from scratch by the scripts in `tools/textures/`, not copied from Create.
+This mod is written with the help of Claude, an AI assistant by Anthropic, under the direction of iScraM12. Code and documentation are AI-assisted; every release is tested in game before it ships. The textures (the brass frame and side panels, the hatch lens, the Address Book item and screen, and the station screen) are AI-made: drawn pixel by pixel from scratch by the scripts in `tools/textures/`, not copied from Create.
 
 ## License
 

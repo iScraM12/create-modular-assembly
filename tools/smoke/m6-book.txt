@@ -1,0 +1,64 @@
+// Design pass smoke test: Address Book step-word renames, output and scrap patterns, default address, and the
+// RUNNING lamps. Run against the dev server with RCON on (see AGENTS.md).
+// Written with the help of Claude, an AI assistant by Anthropic.
+// Book id 00000005-0000-0006-0000-000700000008 is the NBT int array [I;5,6,7,8].
+forceload add 112 -16 152 16
+fill 118 199 -2 150 203 2 minecraft:air
+modularassembly book 00000005-0000-0006-0000-000700000008 word "deploy" "dep"
+// 1. Word rename: an incomplete Precision Mechanism after step 1 goes to dep/large_cogwheel.
+setblock 120 200 0 create:depot
+setblock 121 200 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 121 200 0 {StationAddress:"deploy/cogwheel",Book:[I;5,6,7,8]}
+data modify block 120 200 0 HeldItem set value {Item:{id:"create:incomplete_precision_mechanism",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/precision_mechanism",step:1,progress:0.2f}}}}
+#wait 2
+// expect a package addressed dep/large_cogwheel, and the lamps lit: running=true
+data get block 121 200 0 HeldBox.components."create:package_address"
+execute if block 121 200 0 create_modular_assembly:assembly_packager[running=true] run say lamps lit
+// 2. A single rename wins over the word rename.
+modularassembly book 00000005-0000-0006-0000-000700000008 rename "deploy/large_cogwheel" "bigcog"
+data remove block 121 200 0 HeldBox
+data modify block 120 200 0 HeldItem set value {Item:{id:"create:incomplete_precision_mechanism",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/precision_mechanism",step:1,progress:0.2f}}}}
+#wait 2
+// expect bigcog
+data get block 121 200 0 HeldBox.components."create:package_address"
+// 3. Output pattern with a prefix: a finished Precision Mechanism goes to f9/store/precision_mechanism.
+modularassembly book 00000005-0000-0006-0000-000700000008 prefix "f9/"
+modularassembly book 00000005-0000-0006-0000-000700000008 output "store/{item}"
+setblock 125 200 0 create:depot
+setblock 126 200 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 126 200 0 {StationAddress:"deploy/nuggets_iron",Book:[I;5,6,7,8],LastRecipe:"create:sequenced_assembly/precision_mechanism"}
+data modify block 125 200 0 HeldItem set value {Item:{id:"create:precision_mechanism",count:1}}
+#wait 2
+// expect f9/store/precision_mechanism
+data get block 126 200 0 HeldBox.components."create:package_address"
+// 4. Scrap pattern: a Cogwheel from the same recipe's result pool goes to f9/bin.
+modularassembly book 00000005-0000-0006-0000-000700000008 scrap "bin"
+data remove block 126 200 0 HeldBox
+data merge block 126 200 0 {LastRecipe:"create:sequenced_assembly/precision_mechanism"}
+data modify block 125 200 0 HeldItem set value {Item:{id:"create:cogwheel",count:1}}
+#wait 2
+// expect f9/bin
+data get block 126 200 0 HeldBox.components."create:package_address"
+// 5. Default address: Dirt is not part of any assembly. Without a default it blocks (lamps off), with one it goes.
+setblock 130 200 0 create:depot
+setblock 131 200 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 131 200 0 {StationAddress:"press",Book:[I;5,6,7,8]}
+data modify block 130 200 0 HeldItem set value {Item:{id:"minecraft:dirt",count:1}}
+#wait 2
+// expect no package and running=false
+data get block 131 200 0 HeldBox
+execute if block 131 200 0 create_modular_assembly:assembly_packager[running=false] run say lamps dark while blocked
+modularassembly book 00000005-0000-0006-0000-000700000008 default "storage"
+#wait 2
+// expect f9/storage
+data get block 131 200 0 HeldBox.components."create:package_address"
+// 6. Redstone pauses a start station: lamps dark.
+setblock 135 200 0 minecraft:chest
+item replace block 135 200 0 container.0 with create:golden_sheet 3
+setblock 136 200 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 136 200 0 {StartRecipe:"create:sequenced_assembly/precision_mechanism"}
+#wait 2
+execute if block 136 200 0 create_modular_assembly:assembly_packager[running=true] run say start lamps lit
+setblock 136 199 0 minecraft:redstone_block
+#wait 2
+execute if block 136 200 0 create_modular_assembly:assembly_packager[running=false] run say start lamps dark when paused

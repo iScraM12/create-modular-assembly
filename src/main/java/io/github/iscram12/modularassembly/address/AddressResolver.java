@@ -14,6 +14,14 @@ public interface AddressResolver {
 
     String scrapAddress(String itemWord);
 
+    /**
+     * Where a station sends an item that is not part of any assembly it knows; empty means the item stays and blocks
+     * the station (the automatic scheme). Set by an Address Book.
+     */
+    default String unknownAddress() {
+        return "";
+    }
+
     /** A step's address here, given its automatic address. Stations store the automatic one and ask this. */
     default String fromAutomatic(String automaticStepAddress) {
         return automaticStepAddress;

@@ -10,6 +10,7 @@ import com.simibubi.create.foundation.gui.widget.IconButton;
 import io.github.iscram12.modularassembly.ModularAssembly;
 import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.address.Addresses;
+import io.github.iscram12.modularassembly.naming.StepNameTable;
 import io.github.iscram12.modularassembly.naming.StepNamers;
 import io.github.iscram12.modularassembly.naming.StepTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -17,6 +18,7 @@ import io.github.iscram12.modularassembly.network.ConfigurePackagerPayload;
 import io.github.iscram12.modularassembly.station.AssemblyPackagerBlockEntity;
 import io.github.iscram12.modularassembly.step.StepReader;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -82,6 +84,12 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     private final AssemblyPackagerBlockEntity be;
     private final Sprite header = new Sprite(0, 0, 214, 17);
     private final Sprite background = new Sprite(0, 24, 220, 82);
+    private final Sprite itemButton = new Sprite(0, 112, 18, 18);
+    private final Sprite itemButtonHovered = new Sprite(18, 112, 18, 18);
+    /** Where the ingredient choice buttons sit in the body: right of the grid, one under the other. */
+    private static final int CHOICE_X = 191;
+    private static final int CHOICE_Y = 8;
+    private static final int MAX_CHOICE_GROUPS = 2;
     private final ItemStack blockIcon;
 
     private final List<Entry> recipes = new ArrayList<>();
@@ -89,6 +97,8 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     private String station;
     @Nullable
     private ResourceLocation start;
+    /** The ingredient choices for the start recipe (Track: {@code nuggets_zinc}), sent with every base item. */
+    private List<String> chosen;
     private boolean startMode;
     private int scrollRow;
 
@@ -101,6 +111,7 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         this.blockIcon = new ItemStack(be.getBlockState().getBlock().asItem());
         this.station = be.getStationAddress();
         this.start = be.getStartRecipe();
+        this.chosen = new ArrayList<>(be.getStartChoices());
         this.startMode = start != null;
     }
 
@@ -165,11 +176,21 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
             SequencedAssemblyRecipe recipe = holder.value();
             ItemStack result = recipe.getResultItem(registries);
             List<String> addresses = new ArrayList<>();
-            for (SequencedRecipe<?> step : recipe.getSequence()) {
-                String automatic = Addresses.AUTOMATIC.stepAddress(StepNamers.name(step));
-                addresses.add(resolver.fromAutomatic(automatic));
-                stepIcons.computeIfAbsent(automatic, a -> stepIcon(step));
-                stepUsers.computeIfAbsent(automatic, a -> new LinkedHashSet<>()).add(result.getHoverName().getString());
+            List<SequencedRecipe<?>> recipeSteps = recipe.getSequence();
+            for (int index = 0; index < recipeSteps.size(); index++) {
+                SequencedRecipe<?> step = recipeSteps.get(index);
+                List<String> alternatives = new ArrayList<>();
+                // Names as the server gives them; a step that offers a choice (Track: iron or zinc nuggets) has a
+                // station address for each.
+                for (StepNameTable.Entry choice : StepNameTable.clientChoices(holder.id(), index, step)) {
+                    String automatic = Addresses.AUTOMATIC.stepAddress(choice.key());
+                    alternatives.add(resolver.fromAutomatic(automatic));
+                    ItemStack icon = choice.iconStack();
+                    stepIcons.computeIfAbsent(automatic, a -> !icon.isEmpty() ? icon
+                        : stepIcon(step, choice.key().ingredient() == null));
+                    stepUsers.computeIfAbsent(automatic, a -> new LinkedHashSet<>()).add(result.getHoverName().getString());
+                }
+                addresses.add(String.join(" | ", alternatives));
             }
             String sequence = String.join(" > ", addresses);
             List<Component> tooltip = new ArrayList<>();
@@ -193,12 +214,12 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     }
 
     /** An item that stands for a step: what it uses, a bucket of the fluid it fills, or the machine that does it. */
-    private static ItemStack stepIcon(SequencedRecipe<?> step) {
+    private static ItemStack stepIcon(SequencedRecipe<?> step, boolean noIngredientWord) {
         IAssemblyRecipe assembly = step.getAsAssemblyRecipe();
         StepTypes.Definition definition = StepTypes.get(
             BuiltInRegistries.RECIPE_TYPE.getKey(step.getRecipe().getType()));
         if (definition != null && definition.machine().isPresent()
-            && (!definition.ingredient() || StepNamers.name(step).ingredient() == null)) {
+            && (!definition.ingredient() || noIngredientWord)) {
             return new ItemStack(BuiltInRegistries.ITEM.get(definition.machine().get()));
         }
         List<Ingredient> items = new ArrayList<>();
@@ -269,6 +290,12 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        int group = button == 0 ? choiceGroupAt(mouseX, mouseY) : -1;
+        if (group >= 0) {
+            cycleChoice(choiceGroups().get(group));
+            minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+            return true;
+        }
         Entry entry = button == 0 ? entryAt(mouseX, mouseY) : null;
         if (entry != null) {
             select(entry);
@@ -321,7 +348,16 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         }
         if (maxScroll() > 0) {
             String page = (scrollRow + 1) + "/" + (maxScroll() + 1);
-            graphics.drawString(font, page, x + GRID_X + COLUMNS * SLOT + 4, y + GRID_Y + 13, 0xFFFFFF, false);
+            graphics.drawString(font, page, x + GRID_X + COLUMNS * SLOT - font.width(page), y + GRID_Y + ROWS * SLOT + 2,
+                0xFFFFFF, false);
+        }
+        List<List<StepNameTable.Entry>> groups = choiceGroups();
+        int hoveredGroup = choiceGroupAt(mouseX, mouseY);
+        for (int i = 0; i < groups.size(); i++) {
+            int buttonX = x + CHOICE_X;
+            int buttonY = y + CHOICE_Y + i * (SLOT + 2);
+            (i == hoveredGroup ? itemButtonHovered : itemButton).render(graphics, buttonX, buttonY);
+            graphics.renderItem(choiceIcon(chosenIn(groups.get(i))), buttonX + 1, buttonY + 1);
         }
 
         // The status line: what the packager is doing now, as the server last reported it.
@@ -335,7 +371,15 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         GuiGameElement.of(blockIcon).<GuiGameElement.GuiRenderBuilder>at(x + background.getWidth() + 6,
             y + background.getHeight() - 56, -200).scale(4).render(graphics);
 
-        if (hovered != null) {
+        if (hoveredGroup >= 0) {
+            List<StepNameTable.Entry> group = groups.get(hoveredGroup);
+            List<Component> tooltip = new ArrayList<>();
+            tooltip.add(Component.translatable("create_modular_assembly.screen.choice",
+                choiceIcon(chosenIn(group)).getHoverName()).withStyle(Style.EMPTY.withColor(AbstractSimiWidget.HEADER_RGB.getRGB())));
+            List<String> names = group.stream().map(choice -> choiceIcon(choice).getHoverName().getString()).toList();
+            tooltip.add(hint("create_modular_assembly.screen.choice_hint").copy().append(String.join(", ", names)));
+            renderWrapped(graphics, tooltip, mouseX, mouseY);
+        } else if (hovered != null) {
             List<Component> tooltip = new ArrayList<>(hovered.tooltip());
             tooltip.add(hint(isSelected(hovered) ? "create_modular_assembly.screen.click_clear"
                 : startMode ? "create_modular_assembly.screen.click_start"
@@ -362,6 +406,58 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         return title;
     }
 
+    // Ingredient choices of the start recipe
+
+    /** The steps of the picked start recipe that offer a choice, one group per distinct set of choices. */
+    private List<List<StepNameTable.Entry>> choiceGroups() {
+        if (!startMode || start == null || minecraft == null || minecraft.level == null) {
+            return List.of();
+        }
+        if (!(minecraft.level.getRecipeManager().byKey(start).map(RecipeHolder::value).orElse(null)
+            instanceof SequencedAssemblyRecipe recipe)) {
+            return List.of();
+        }
+        Map<List<String>, List<StepNameTable.Entry>> groups = new LinkedHashMap<>();
+        for (int index = 0; index < recipe.getSequence().size(); index++) {
+            List<StepNameTable.Entry> choices = StepNameTable.clientChoices(start, index, recipe.getSequence().get(index));
+            if (choices.size() > 1) {
+                groups.putIfAbsent(choices.stream().map(choice -> choice.key().ingredient()).toList(), choices);
+            }
+        }
+        return groups.values().stream().limit(MAX_CHOICE_GROUPS).toList();
+    }
+
+    private int choiceGroupAt(double mouseX, double mouseY) {
+        int left = guiLeft + CHOICE_X;
+        int top = guiTop + header.getHeight() + CHOICE_Y;
+        if (mouseX < left || mouseX >= left + SLOT || mouseY < top) {
+            return -1;
+        }
+        int index = (int) ((mouseY - top) / (SLOT + 2));
+        boolean onButton = (mouseY - top) % (SLOT + 2) < SLOT;
+        return onButton && index < choiceGroups().size() ? index : -1;
+    }
+
+    private StepNameTable.Entry chosenIn(List<StepNameTable.Entry> group) {
+        for (StepNameTable.Entry choice : group) {
+            if (choice.pickedIn(chosen)) {
+                return choice;
+            }
+        }
+        return group.getFirst();
+    }
+
+    private void cycleChoice(List<StepNameTable.Entry> group) {
+        int next = (group.indexOf(chosenIn(group)) + 1) % group.size();
+        group.forEach(choice -> chosen.remove(choice.key().ingredient()));
+        chosen.add(group.get(next).key().ingredient());
+    }
+
+    private static ItemStack choiceIcon(StepNameTable.Entry choice) {
+        ItemStack icon = choice.iconStack();
+        return icon.isEmpty() ? new ItemStack(Items.BARRIER) : icon;
+    }
+
     private void renderWrapped(GuiGraphics graphics, List<Component> lines, int mouseX, int mouseY) {
         List<FormattedCharSequence> wrapped = new ArrayList<>();
         for (Component line : lines) {
@@ -372,9 +468,10 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
 
     @Override
     public void removed() {
-        if (!Objects.equals(station, be.getStationAddress()) || !Objects.equals(start, be.getStartRecipe())) {
+        if (!Objects.equals(station, be.getStationAddress()) || !Objects.equals(start, be.getStartRecipe())
+            || !chosen.equals(be.getStartChoices())) {
             PacketDistributor.sendToServer(new ConfigurePackagerPayload(be.getBlockPos(), start != null ? "" : station,
-                Optional.ofNullable(start)));
+                Optional.ofNullable(start), List.copyOf(chosen)));
         }
         super.removed();
     }

@@ -7,6 +7,7 @@ import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
 import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
 import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.address.Addresses;
+import io.github.iscram12.modularassembly.naming.StepKey;
 import io.github.iscram12.modularassembly.naming.StepNamers;
 import io.github.iscram12.modularassembly.naming.StepTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -45,11 +46,21 @@ public final class StationAssignment {
         for (RecipeHolder<SequencedAssemblyRecipe> holder : StepReader.all(recipes)) {
             for (SequencedRecipe<?> step : holder.value().getSequence()) {
                 if (standsFor(step, held, fluid)) {
-                    addresses.add(resolver.stepAddress(StepNamers.name(step)));
+                    addresses.add(resolver.stepAddress(keyFor(step, held)));
                 }
             }
         }
         return new ArrayList<>(addresses);
+    }
+
+    /** The step's name for this item: the choice it fits (zinc nuggets give {@code deploy/nuggets_zinc}). */
+    static StepKey keyFor(SequencedRecipe<?> step, ItemStack held) {
+        for (StepNamers.Choice choice : StepNamers.choices(step)) {
+            if (choice.ingredient() != null && choice.ingredient().test(held)) {
+                return choice.key();
+            }
+        }
+        return StepNamers.name(step);
     }
 
     static boolean standsFor(SequencedRecipe<?> sequenced, ItemStack held, Optional<FluidStack> fluid) {

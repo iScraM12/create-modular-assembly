@@ -2,7 +2,8 @@
 # Written with the help of Claude, an AI assistant by Anthropic.
 # Drawn from scratch in a style of its own that sits well next to Create's screens: a brass title bar (0,0, 214x17)
 # and a body (0,24, 220x82) with a dark field holding a 9x2 slot grid at (26,8), a brass bottom bar with recesses
-# for the buttons, a cream status display, rivets, and a small tab beside the confirm button.
+# for the buttons, a cream status display, rivets, and a small tab beside the confirm button. Below them, at (0,112) and
+# (18,112), an 18x18 brass button, plain and lit for the mouse, for buttons that show an item (the ingredient choice).
 # Usage: python3 tools/textures/paint_screen.py <output.png>
 import sys
 from PIL import Image
@@ -137,10 +138,31 @@ def body(img):
             put(img, ox + PANEL_W + i, y, colour)
 
 
+def item_button(img, ox, oy, fill, light):
+    """An 18x18 raised brass button: outline, light top-left edge, dark bottom-right edge."""
+    for y in range(18):
+        for x in range(18):
+            if x in (0, 17) or y in (0, 17):
+                colour = OUTLINE
+            elif x == 1 or y == 1:
+                colour = light
+            elif x == 16 or y == 16:
+                colour = DARKEST
+            elif x == 15 or y == 15:
+                colour = DARK
+            else:
+                colour = fill
+            put(img, ox + x, oy + y, colour)
+    for cx, cy in ((0, 0), (17, 0), (0, 17), (17, 17)):
+        put(img, ox + cx, oy + cy, CLEAR)
+
+
 def main(path):
     img = Image.new("RGBA", (256, 256), CLEAR)
     header(img)
     body(img)
+    item_button(img, 0, 112, MID, HIGHLIGHT)
+    item_button(img, 18, 112, LIGHT, HIGHLIGHT)
     img.save(path)
 
 

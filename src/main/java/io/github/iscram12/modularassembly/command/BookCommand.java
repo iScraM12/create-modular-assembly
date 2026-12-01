@@ -8,9 +8,10 @@ import com.mojang.brigadier.context.CommandContext;
 import io.github.iscram12.modularassembly.book.AddressBooks;
 import io.github.iscram12.modularassembly.book.BookTable;
 import io.github.iscram12.modularassembly.network.BookPayloads;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -32,32 +33,50 @@ final class BookCommand {
             .then(Commands.argument("id", UuidArgument.uuid())
                 .then(Commands.literal("show").executes(BookCommand::show))
                 .then(Commands.literal("name").then(Commands.argument("text", StringArgumentType.greedyString())
-                    .executes(context -> edit(context, table -> new BookTable(text(context), table.prefix(),
-                        table.suffix(), table.renames())))))
-                .then(Commands.literal("prefix").then(Commands.argument("text", StringArgumentType.string())
-                    .executes(context -> edit(context, table -> new BookTable(table.name(), text(context),
-                        table.suffix(), table.renames()))))
-                    .executes(context -> edit(context, table -> new BookTable(table.name(), "", table.suffix(),
-                        table.renames()))))
-                .then(Commands.literal("suffix").then(Commands.argument("text", StringArgumentType.string())
-                    .executes(context -> edit(context, table -> new BookTable(table.name(), table.prefix(),
-                        text(context), table.renames()))))
-                    .executes(context -> edit(context, table -> new BookTable(table.name(), table.prefix(), "",
-                        table.renames()))))
+                    .executes(context -> edit(context, table -> table.withName(text(context))))))
+                .then(field("prefix", BookTable::withPrefix))
+                .then(field("suffix", BookTable::withSuffix))
+                .then(field("output", BookTable::withOutput))
+                .then(field("scrap", BookTable::withScrap))
+                .then(field("default", BookTable::withUnknown))
                 .then(Commands.literal("rename").then(Commands.argument("from", StringArgumentType.string())
                     .then(Commands.argument("to", StringArgumentType.string())
-                        .executes(context -> edit(context, table -> {
-                            Map<String, String> renames = new HashMap<>(table.renames());
-                            renames.put(StringArgumentType.getString(context, "from"),
-                                StringArgumentType.getString(context, "to"));
-                            return new BookTable(table.name(), table.prefix(), table.suffix(), renames);
-                        })))))
+                        .executes(context -> edit(context, table -> table.withRenames(
+                            put(table.renames(), from(context), StringArgumentType.getString(context, "to"))))))))
                 .then(Commands.literal("unrename").then(Commands.argument("from", StringArgumentType.string())
-                    .executes(context -> edit(context, table -> {
-                        Map<String, String> renames = new HashMap<>(table.renames());
-                        renames.remove(StringArgumentType.getString(context, "from"));
-                        return new BookTable(table.name(), table.prefix(), table.suffix(), renames);
-                    })))));
+                    .executes(context -> edit(context, table -> table.withRenames(
+                        remove(table.renames(), from(context)))))))
+                .then(Commands.literal("word").then(Commands.argument("from", StringArgumentType.string())
+                    .then(Commands.argument("to", StringArgumentType.string())
+                        .executes(context -> edit(context, table -> table.withWords(
+                            put(table.words(), from(context), StringArgumentType.getString(context, "to"))))))))
+                .then(Commands.literal("unword").then(Commands.argument("from", StringArgumentType.string())
+                    .executes(context -> edit(context, table -> table.withWords(remove(table.words(), from(context))))))));
+    }
+
+    /** {@code <field> "text"} sets a text field, {@code <field>} alone clears it. */
+    private static LiteralArgumentBuilder<CommandSourceStack> field(String name,
+                                                                   BiFunction<BookTable, String, BookTable> set) {
+        return Commands.literal(name)
+            .then(Commands.argument("text", StringArgumentType.string())
+                .executes(context -> edit(context, table -> set.apply(table, text(context)))))
+            .executes(context -> edit(context, table -> set.apply(table, "")));
+    }
+
+    private static String from(CommandContext<CommandSourceStack> context) {
+        return StringArgumentType.getString(context, "from");
+    }
+
+    private static Map<String, String> put(Map<String, String> map, String key, String value) {
+        Map<String, String> copy = new LinkedHashMap<>(map);
+        copy.put(key, value);
+        return copy;
+    }
+
+    private static Map<String, String> remove(Map<String, String> map, String key) {
+        Map<String, String> copy = new LinkedHashMap<>(map);
+        copy.remove(key);
+        return copy;
     }
 
     private static String text(CommandContext<CommandSourceStack> context) {
@@ -89,6 +108,7 @@ final class BookCommand {
 
     private static String describe(UUID id, BookTable table) {
         return "Address Book " + id + ": \"" + table.name() + "\", prefix \"" + table.prefix() + "\", suffix \""
-            + table.suffix() + "\", renames " + table.renames();
+            + table.suffix() + "\", renames " + table.renames() + ", words " + table.words() + ", output \""
+            + table.output() + "\", scrap \"" + table.scrap() + "\", default \"" + table.unknown() + "\"";
     }
 }

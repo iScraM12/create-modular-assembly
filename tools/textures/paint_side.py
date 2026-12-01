@@ -3,7 +3,8 @@
 # Drawn from scratch, in the layout Create's Packager models read their side texture from (texture #2 for the
 # horizontal block, #5 for the vertical one): the top-left 16x16 is the outer side face with its redstone lamp, the
 # top-right 16x16 the inner plate seen from above, with its lamps on two sides. The bottom half repeats the top so no
-# model ever reads an empty area. Four files: horizontal or vertical, lamps off or lit (the block's POWERED state).
+# model ever reads an empty area. Four files: horizontal or vertical, lamps off or lit (the block's RUNNING state:
+# the station is set up and nothing holds it back).
 # Usage: python3 tools/textures/paint_side.py <output directory>
 import os
 import sys
@@ -95,7 +96,7 @@ def paint(vertical, lit):
 def main(directory):
     for vertical in (False, True):
         for lit in (False, True):
-            name = "assembly_packager_side" + ("_vertical" if vertical else "") + ("_powered" if lit else "")
+            name = "assembly_packager_side" + ("_vertical" if vertical else "") + ("_running" if lit else "")
             paint(vertical, lit).save(os.path.join(directory, name + ".png"))
 
 
