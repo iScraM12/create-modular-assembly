@@ -10,6 +10,7 @@ public final class MAConfig {
     public static final ModConfigSpec.ConfigValue<String> ADDRESS_PREFIX;
     public static final ModConfigSpec.ConfigValue<String> OUTPUT_PATTERN;
     public static final ModConfigSpec.ConfigValue<String> SCRAP_PATTERN;
+    public static final ModConfigSpec.BooleanValue REPAIR_PROGRESS;
     public static final ModConfigSpec.BooleanValue LOG_ROUTES;
 
     static {
@@ -26,6 +27,13 @@ public final class MAConfig {
         SCRAP_PATTERN = builder
             .comment("Address of scrap from a failed run, after the prefix. {item} is the item's address word. A Frogport set to scrap/* collects it all.")
             .define("scrap", "scrap/{item}");
+        builder.pop();
+        builder.comment("Working around other mods").push("compat");
+        REPAIR_PROGRESS = builder
+            .comment("Some machines from other mods (Create: Enchantment Industry 2.5.4b's Printer) drop Create's assembly",
+                "progress when they do a step, so their in-between item belongs to no recipe. A station that knows what it",
+                "left for its machine then adds the progress back, as Create's own machines would have.")
+            .define("repairProgress", true);
         builder.pop();
         builder.comment("Help while the mod is being tested").push("debug");
         LOG_ROUTES = builder

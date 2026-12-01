@@ -42,6 +42,10 @@ Another mod's step type gets an automatic name from its recipe type (`create_enc
 
 `word` replaces the step word, `ingredient: false` leaves the ingredient out of the address, and `machine` is the item that sets a station to this step when clicked. Only `recipe_type` is required.
 
+### Machines that drop the assembly progress
+
+Some machines find the right step of a sequenced assembly but hand back the recipe's in-between item without Create's assembly progress, so it belongs to no recipe any more and gets stuck. Create: Enchantment Industry 2.5.4b's Printer does this. An Assembly Packager station knows what it left for its machine, so when the machine returns that recipe's bare in-between item, the station replaces it with what Create's own machines would have made: the in-between item with the next step's progress, or after the last step a roll of the recipe's results. This only works at a station, not on belts. The log names such a step type once per run; `repairProgress` under `[compat]` in the server config turns the repair off.
+
 ## For mod authors: API
 
 - `ModularAssemblyApi.registerStepNamer(recipeType, namer)` names the steps of your recipe type yourself (it wins over datapack files and the automatic name).

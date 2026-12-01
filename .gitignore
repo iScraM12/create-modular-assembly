@@ -42,3 +42,4 @@ run/
 ### Run folders ###
 run/
 runs/
+__pycache__/

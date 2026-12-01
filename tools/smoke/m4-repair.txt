@@ -1,0 +1,46 @@
+// M4 smoke test: a station puts back the assembly progress a machine dropped (see AGENTS.md for the RCON setup).
+// Written with the help of Claude, an AI assistant by Anthropic.
+// The test stands in for a machine like Enchantment Industry's Printer by swapping the item on the Depot for the bare
+// in-between item, without Create's assembly progress, after the station has unpacked.
+forceload add 64 -16 96 16
+// Clear what an earlier run left here.
+fill 78 199 -2 94 203 2 minecraft:air
+// 1. Press station: an Unprocessed Obsidian Sheet after one step arrives by package (Hopper in place of a Frogport).
+setblock 80 200 0 create:depot
+setblock 81 200 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 81 200 0 {StationAddress:"press"}
+setblock 81 201 0 minecraft:hopper[facing=down]
+data modify block 81 201 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/sturdy_sheet",step:1,progress:0.333f}}},slot:0}],"create:package_address":"press"}}
+#wait 3
+// expect the sheet with step 1 on the Depot
+data get block 80 200 0 HeldItem.Item
+// The "machine" hands back the bare sheet.
+data modify block 80 200 0 HeldItem set value {Item:{id:"create:unprocessed_obsidian_sheet",count:1}}
+#wait 2
+// expect the sheet back on the Depot with step 2 (its next step is a press step again, so it stays)
+data get block 80 200 0 HeldItem.Item
+// The "machine" does the last step and again drops the progress.
+data modify block 80 200 0 HeldItem set value {Item:{id:"create:unprocessed_obsidian_sheet",count:1}}
+#wait 2
+// expect a package addressed output/sturdy_sheet holding a Sturdy Sheet
+data get block 81 200 0 HeldBox
+// 2. Cogwheel station: a Golden Sheet arrives, the "machine" returns a bare incomplete Precision Mechanism.
+setblock 85 200 0 create:depot
+setblock 86 200 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 86 200 0 {StationAddress:"deploy/cogwheel"}
+setblock 86 201 0 minecraft:hopper[facing=down]
+data modify block 86 201 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"create:golden_sheet",count:1},slot:0}],"create:package_address":"deploy/cogwheel"}}
+#wait 3
+data modify block 85 200 0 HeldItem set value {Item:{id:"create:incomplete_precision_mechanism",count:1}}
+#wait 2
+// expect a package addressed deploy/large_cogwheel holding the incomplete Precision Mechanism with step 1
+data get block 86 200 0 HeldBox
+// 3. A bare in-between item the station did not leave for its machine is left alone.
+setblock 90 200 0 create:depot
+setblock 91 200 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 91 200 0 {StationAddress:"deploy/large_cogwheel"}
+data modify block 90 200 0 HeldItem set value {Item:{id:"create:incomplete_precision_mechanism",count:1}}
+#wait 2
+// expect no package and the bare item still on the Depot
+data get block 91 200 0 HeldBox
+data get block 90 200 0 HeldItem.Item

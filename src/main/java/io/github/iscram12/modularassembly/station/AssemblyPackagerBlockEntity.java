@@ -3,6 +3,7 @@
 package io.github.iscram12.modularassembly.station;
 
 import com.simibubi.create.AllBlocks;
+import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
 import com.simibubi.create.content.kinetics.saw.SawBlockEntity;
 import com.simibubi.create.content.logistics.box.PackageItem;
@@ -40,6 +41,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -82,6 +84,9 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     @Nullable
     private ResourceLocation lastRecipe;
     private String lastSentAddress = "";
+    /** What the station last left for its machine, to put back progress the machine drops ({@link ProgressRepair}). */
+    @Nullable
+    private ProgressRepair.Placed placed;
     /** The item last left alone, so the log mentions a blocked station once and not every few ticks. */
     private ItemStack lastIgnored = ItemStack.EMPTY;
     /** What the packager is doing, worked out on the server and sent to clients for the screen and the goggles. */
@@ -418,8 +423,15 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                 continue;
             }
             empty = false;
+            stack = repairProgress(inventory, slot, stack, role, label);
+            if (stack.isEmpty()) {
+                continue;
+            }
             Route route = StationRouter.route(recipes, level.registryAccess(), role, lastRecipe, stack);
             noteRecipe(route.recipe());
+            if (route.action() == Action.STAY) {
+                notePlaced(recipes, role, stack);
+            }
             if (route.action() == Action.IGNORE) {
                 if (mayPack) {
                     noteIgnored(stack, label);
@@ -442,11 +454,64 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             send(item, address, label);
             return;
         }
-        if (mayPack && empty && (lastRecipe != null || !lastIgnored.isEmpty())) {
+        if (mayPack && empty && (lastRecipe != null || !lastIgnored.isEmpty() || placed != null)) {
             lastRecipe = null;
             lastIgnored = ItemStack.EMPTY;
+            placed = null;
             setChanged();
         }
+    }
+
+    /** Remembers an item left for the machine, with its recipe, as it is before the machine works on it. */
+    private void notePlaced(RecipeManager recipes, Role role, ItemStack stack) {
+        if (placed != null && ItemStack.isSameItemSameComponents(placed.item(), stack)) {
+            return;
+        }
+        ResourceLocation recipe = StationRouter.recipeOnArrival(recipes, role, stack);
+        if (recipe != null) {
+            placed = new ProgressRepair.Placed(recipe, stack.copyWithCount(1));
+            setChanged();
+        }
+    }
+
+    /**
+     * Puts back the assembly progress a machine dropped (see {@link ProgressRepair}): the bare in-between item is taken
+     * out of the slot and the item Create would have made goes back in, so the machine and the routing see it as if
+     * the step had gone right. Returns what is in the slot afterwards.
+     */
+    private ItemStack repairProgress(IItemHandler inventory, int slot, ItemStack stack, Role role, String label) {
+        if (placed == null || !MAConfig.REPAIR_PROGRESS.get()) {
+            return stack;
+        }
+        ProgressRepair.Repair repair = ProgressRepair.repair(level, role, placed, stack);
+        if (repair == null) {
+            return stack;
+        }
+        ItemStack bare = inventory.extractItem(slot, 1, false);
+        if (bare.isEmpty()) {
+            return stack;
+        }
+        ItemStack refused = inventory.insertItem(slot, repair.result(), false);
+        if (!refused.isEmpty()) {
+            // The inventory did not take the repaired item; put the original back as it was.
+            ItemStack left = inventory.insertItem(slot, bare, false);
+            if (!left.isEmpty()) {
+                Block.popResource(level, targetPos(), left);
+            }
+            return inventory.getStackInSlot(slot);
+        }
+        ProgressRepair.warnOnce(repair);
+        ResourceLocation recipe = placed.recipe();
+        noteRecipe(recipe);
+        placed = repair.result().has(AllDataComponents.SEQUENCED_ASSEMBLY)
+            ? new ProgressRepair.Placed(recipe, repair.result().copyWithCount(1)) : null;
+        setChanged();
+        if (MAConfig.LOG_ROUTES.get()) {
+            ModularAssembly.LOGGER.info("{} at {}: its machine ({}) returned {} without its assembly progress; "
+                    + "replaced it with what Create would have made: {}", label, worldPosition.toShortString(),
+                repair.stepType(), bare.getHoverName().getString(), repair.describe());
+        }
+        return inventory.getStackInSlot(slot);
     }
 
     private void noteRecipe(@Nullable ResourceLocation recipe) {
@@ -502,11 +567,15 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             // through this recipe.
             lastRecipe = null;
             lastIgnored = ItemStack.EMPTY;
+            placed = null;
             for (int slot = 0; slot < contents.getSlots() && lastRecipe == null; slot++) {
                 ItemStack stack = contents.getStackInSlot(slot);
                 if (!stack.isEmpty()) {
                     lastRecipe = StationRouter.recipeOnArrival(level.getRecipeManager(),
                         Role.station(effectiveStation(), resolver()), stack);
+                    if (lastRecipe != null) {
+                        placed = new ProgressRepair.Placed(lastRecipe, stack.copyWithCount(1));
+                    }
                 }
             }
             setChanged();
@@ -637,6 +706,15 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         startRecipe = tag.contains("StartRecipe") ? ResourceLocation.tryParse(tag.getString("StartRecipe")) : null;
         lastSentAddress = tag.getString("LastSentAddress");
         lastRecipe = tag.contains("LastRecipe") ? ResourceLocation.tryParse(tag.getString("LastRecipe")) : null;
+        if (!clientPacket) {
+            placed = null;
+            CompoundTag placedTag = tag.getCompound("Placed");
+            ResourceLocation placedRecipe = ResourceLocation.tryParse(placedTag.getString("Recipe"));
+            ItemStack placedItem = ItemStack.parseOptional(registries, placedTag.getCompound("Item"));
+            if (placedRecipe != null && !placedItem.isEmpty()) {
+                placed = new ProgressRepair.Placed(placedRecipe, placedItem);
+            }
+        }
         if (clientPacket && tag.contains("Status")) {
             statusJson = tag.getString("Status");
             Component parsed = Component.Serializer.fromJson(statusJson, registries);
@@ -658,6 +736,12 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         tag.putString("LastSentAddress", lastSentAddress);
         if (lastRecipe != null) {
             tag.putString("LastRecipe", lastRecipe.toString());
+        }
+        if (!clientPacket && placed != null) {
+            CompoundTag placedTag = new CompoundTag();
+            placedTag.putString("Recipe", placed.recipe().toString());
+            placedTag.put("Item", placed.item().save(registries));
+            tag.put("Placed", placedTag);
         }
         if (clientPacket && !statusJson.isEmpty()) {
             tag.putString("Status", statusJson);
