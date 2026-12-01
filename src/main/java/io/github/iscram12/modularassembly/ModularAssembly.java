@@ -38,9 +38,13 @@ public final class ModularAssembly {
     public ModularAssembly(IEventBus modEventBus, ModContainer modContainer) {
         modContainer.registerConfig(ModConfig.Type.SERVER, MAConfig.SPEC);
 
+        // The event bus must be known before any entry is built. Registrate parks client listeners (Flywheel
+        // visuals, renderers, render layers) that arrive without a bus, and only hands parked listeners to the
+        // first mod in the game that sets its bus; Create always comes first, so ours would be lost (0.4.0: no
+        // hatch and no tray on the Assembly Packager).
+        REGISTRATE.registerEventListeners(modEventBus);
         MABlocks.init();
         MABlockEntityTypes.init();
-        REGISTRATE.registerEventListeners(modEventBus);
         modEventBus.addListener(AssemblyPackagerBlockEntity::registerCapabilities);
         modEventBus.addListener(ConfigurePackagerPayload::register);
 
