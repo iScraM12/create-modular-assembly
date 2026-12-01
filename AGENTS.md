@@ -32,7 +32,7 @@ Guidance for AI agents working on Create: Modular Assembly.
 - The Actions API is not reachable through the agent's proxy. The workflow therefore pushes its results to branches that plain git can fetch:
   - `builds`: the latest jar plus `BUILD.txt` with the commit it was built from.
   - `build-logs`: `build.log` and `RESULT.txt` of the latest run, also when it failed.
-  - Fetch with `git fetch --depth 1 origin builds build-logs` and read them with `git show origin/build-logs:RESULT.txt`.
+  - Fetch with `git fetch --depth 1 origin +builds:refs/remotes/origin/builds +build-logs:refs/remotes/origin/build-logs` (a shallow clone only tracks `main`) and read them with `git show origin/build-logs:RESULT.txt`.
 - To test, copy the jar into the `mods` folder of Marc's Freight & Flight test instance (`D:\006_Minecraft\Instances\...`, the folder name changes between pack versions) and ask Marc for a round in game. Read `logs/latest.log` and any crash report afterwards.
 - Stay on Create's public classes where possible (subclass `PackagerBlockEntity` rather than mixins). The Create version range is `[6.0.10,6.1)`.
 
