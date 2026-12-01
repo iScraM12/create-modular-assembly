@@ -37,7 +37,7 @@ Guidance for AI agents working on Create: Modular Assembly.
   - Fetch with `git fetch --depth 1 origin +builds:refs/remotes/origin/builds +build-logs:refs/remotes/origin/build-logs` (a shallow clone only tracks `main`) and read them with `git show origin/build-logs:RESULT.txt`.
 - To test, copy the jar into the `mods` folder of Marc's Freight & Flight test instance (`D:\006_Minecraft\Instances\...`, the folder name changes between pack versions) and ask Marc for a round in game. Read `logs/latest.log` and any crash report afterwards.
   - Deleting files there needs Marc's permission, so an older jar is moved to `_to_delete/` in the instance folder instead; Marc can empty it.
-  - `mod_version` goes up with each milestone (M0 0.1.0, M1 0.2.0), so the log shows which build ran.
+  - `mod_version` goes up with each milestone (M0 0.1.0, M1 0.2.0, M2 0.3.0), and the patch number with each fix inside one (M2 ended at 0.3.2), so the log shows which build ran.
 - **Headless smoke test:** `./gradlew runServer` with `run/eula.txt` (`eula=true`) and `run/server.properties` containing `enable-rcon=true`, `rcon.password=test`, `rcon.port=25575`, `online-mode=false`. Once the log says "RCON running", run `python3 tools/rcon.py tools/smoke/m2-station.txt`; each `data get` has its expected result in the comment above it. Stations are set up with `/data merge` (`StationAddress`, `LastRecipe`), items placed on Depots via their `HeldItem` NBT, and a Hopper stands in for a Frogport. Recipe IDs in item data are the full IDs (`create:sequenced_assembly/sturdy_sheet`).
 - Stay on Create's public classes where possible (subclass `PackagerBlockEntity` rather than mixins). The Create version range is `[6.0.10,6.1)`.
 
@@ -51,4 +51,4 @@ Guidance for AI agents working on Create: Modular Assembly.
 
 ## Milestones
 
-M0 repo and build · M1 step reading and automatic names (`/modularassembly next`) · M2 working station · M3 playable (start station, recipe selector, goggles, recipe, model) · M4 hooks (datapack step types, Java API, route event, table mode) · M5 ships, trains, release.
+M0 repo and build · M1 step reading and automatic names (`/modularassembly next`) · M2 working station (passed 2026-12-01 with 0.3.2: Precision Mechanisms through three Deployer stations to `output/*`) · M3 playable (start station, recipe selector, goggles, recipe, model) · M4 hooks (datapack step types, Java API, route event, table mode) · M5 ships, trains, release.
