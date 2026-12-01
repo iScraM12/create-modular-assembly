@@ -14,7 +14,7 @@ A station is a Depot with Create's machine for one step (a Deployer, Mechanical 
 - **Check it:** click with an empty hand to see the station address and what it is doing. Sneak-click with an empty hand clears it.
 - **How it works:** the packager unpacks the next package only when the Depot is empty, leaves the item there while the station's machine still has work on it (also for repeated steps, like the Sturdy Sheet's two presses), then packs it alone and addresses it to the station of its next step. Finished items go to the output address, failed ones to the scrap address.
 - **Starting a recipe:** base items (a Golden Sheet) stay at the station that does their first step. For now, put them on that Depot, or send them there with a normal Packager addressed to that station. A start station comes in M3.
-- **Not yet:** Cutting steps. Create's Mechanical Saw does not work on a Depot, so a cutting station needs its own layout (planned).
+- **Cutting station:** Create's Mechanical Saw does not cut on a Depot, so a cutting station is a row of four blocks: Assembly Packager A, a Mechanical Saw facing up, a Depot, Assembly Packager B. Click A with the Mechanical Saw (station `cut`) and put a Frogport on it; A puts each item into the Saw. The Saw pushes the cut item onto the Depot, and B sends it on. B needs no setting: it sees the Saw feeding its Depot, never takes packages in, and its own Frogport (needed to send) stays without an address. The Saw has to spin so it pushes items toward the Depot; if it pushes them back, A's status says so.
 
 ## Commands
 

@@ -1,0 +1,45 @@
+// Cutting station smoke test (0.3.3), run against ./gradlew runServer with RCON on (see AGENTS.md).
+// Written with the help of Claude, an AI assistant by Anthropic.
+// Needs the test datapack: copy tools/smoke/datapack/ma_smoke into run/world/datapacks/ before starting the server.
+// Recipes: ma_smoke:cut_cut_press (Iron Ingot: cut, cut, press -> Diamond) and ma_smoke:press_cut (Gold Ingot: press, cut -> Emerald).
+datapack enable "file/ma_smoke"
+forceload add 16 -16 48 16
+// expect both test recipes among the step lists
+modularassembly recipes
+// Layout along X: Hopper over Packager A (30) -> Saw (31, facing up, blade along X) -> Depot (32) -> Packager B (33)
+setblock 31 200 0 create:mechanical_saw[facing=up,axis_along_first=false]
+setblock 31 200 -1 create:creative_motor[facing=south]
+setblock 30 200 0 create_modular_assembly:assembly_packager[facing=west]
+setblock 32 200 0 create:depot
+setblock 33 200 0 create_modular_assembly:assembly_packager[facing=east]
+setblock 30 201 0 minecraft:hopper[facing=down]
+data merge block 30 200 0 {StationAddress:"cut"}
+#wait 1
+// the Saw must spin so it pushes items toward +X (the Depot); expect a positive Speed
+data get block 31 200 0 Speed
+// 1. An Iron Ingot arrives for its first cut; after the cut its next step is cut again, so B sends it back to "cut".
+data modify block 30 201 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"minecraft:iron_ingot",count:1},slot:0}],"create:package_address":"cut"}}
+#wait 8
+// expect the Hopper and Saw empty, and B holding a package addressed cut (step 1 of cut_cut_press)
+data get block 30 201 0 Items
+data get block 33 200 0 HeldBox
+// 2. Feed it back: after the second cut it goes to press.
+data modify block 30 201 0 Items append from block 33 200 0 HeldBox
+data remove block 33 200 0 HeldBox
+#wait 8
+// expect B holding a package addressed press (step 2)
+data get block 33 200 0 HeldBox
+data remove block 33 200 0 HeldBox
+// 3. press_cut after its press: the cut is the last step, so the product (Emerald, or Flint as scrap) leaves B for output/scrap.
+data modify block 30 201 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"ma_smoke:press_cut",step:1,progress:0.5}}},slot:0}],"create:package_address":"cut"}}
+#wait 8
+// expect output/emerald (or scrap/flint)
+data get block 33 200 0 HeldBox
+// 4. B never unpacks: a package in a Hopper over B stays there.
+setblock 33 201 0 minecraft:hopper[facing=down]
+data remove block 33 200 0 HeldBox
+data modify block 33 201 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"minecraft:iron_ingot",count:1},slot:0}],"create:package_address":"cut"}}
+#wait 3
+// expect the package still in the Hopper and the Depot empty
+data get block 33 201 0 Items
+data get block 32 200 0 HeldItem

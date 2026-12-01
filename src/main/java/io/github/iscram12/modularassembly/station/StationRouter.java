@@ -12,6 +12,7 @@ import io.github.iscram12.modularassembly.naming.TokenIndex;
 import io.github.iscram12.modularassembly.step.AssemblyStep;
 import io.github.iscram12.modularassembly.step.StepReader;
 import java.util.Optional;
+import java.util.Set;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -33,6 +34,9 @@ import org.jetbrains.annotations.Nullable;
  * <li>Everything else is left alone.</li>
  * </ol>
  * Rule 2 comes before rule 3 so that a stack of base items waiting at the first station is not mistaken for scrap.
+ * <p>
+ * A station's exit (the packager at a Saw's output Depot) has no machine of its own: it never keeps an item, skips
+ * rule 2, and sends every incomplete item on, also back to its own step when the recipe repeats it.
  */
 public final class StationRouter {
     public enum Action {
@@ -42,6 +46,19 @@ public final class StationRouter {
         SEND,
         /** Not an item this station knows what to do with; leave it alone. */
         IGNORE
+    }
+
+    /**
+     * What a packager stands for.
+     *
+     * @param addresses the step addresses done here; empty for a station that is not set yet
+     * @param exit      true for a packager that only sends items on (at a Saw's output), false for a station with a
+     *                  machine
+     */
+    public record Role(Set<String> addresses, boolean exit) {
+        public static Role station(String address) {
+            return new Role(address.isEmpty() ? Set.of() : Set.of(address), false);
+        }
     }
 
     /**
@@ -55,7 +72,7 @@ public final class StationRouter {
     private StationRouter() {
     }
 
-    public static Route route(RecipeManager recipes, HolderLookup.Provider registries, String station,
+    public static Route route(RecipeManager recipes, HolderLookup.Provider registries, Role role,
                               @Nullable ResourceLocation lastRecipe, ItemStack stack) {
         AddressResolver resolver = Addresses.current();
 
@@ -63,17 +80,20 @@ public final class StationRouter {
         if (next.isPresent()) {
             AssemblyStep step = next.get();
             String address = resolver.stepAddress(StepNamers.name(step.next()));
-            return new Route(address.equals(station) ? Action.STAY : Action.SEND, address, step.recipeId());
+            boolean stay = !role.exit() && role.addresses().contains(address);
+            return new Route(stay ? Action.STAY : Action.SEND, address, step.recipeId());
         }
         if (stack.has(AllDataComponents.SEQUENCED_ASSEMBLY)) {
             // Assembly data for a recipe that no longer exists (a removed or changed recipe).
             return Route.IGNORE;
         }
 
-        for (AssemblyStep first : StepReader.firstSteps(recipes, stack)) {
-            String address = resolver.stepAddress(StepNamers.name(first.next()));
-            if (address.equals(station)) {
-                return new Route(Action.STAY, address, null);
+        if (!role.exit()) {
+            for (AssemblyStep first : StepReader.firstSteps(recipes, stack)) {
+                String address = resolver.stepAddress(StepNamers.name(first.next()));
+                if (role.addresses().contains(address)) {
+                    return new Route(Action.STAY, address, null);
+                }
             }
         }
 
@@ -98,7 +118,7 @@ public final class StationRouter {
             if (recipe.getSequence().isEmpty() || !ItemStack.isSameItem(recipe.getResultItem(registries), stack)) {
                 continue;
             }
-            if (resolver.stepAddress(StepNamers.name(recipe.getSequence().getLast())).equals(station)) {
+            if (role.addresses().contains(resolver.stepAddress(StepNamers.name(recipe.getSequence().getLast())))) {
                 String word = TokenIndex.item(BuiltInRegistries.ITEM.getKey(stack.getItem()));
                 return new Route(Action.SEND, resolver.outputAddress(word), null);
             }
@@ -107,19 +127,19 @@ public final class StationRouter {
     }
 
     /**
-     * The recipe an item arriving at this station belongs to: the recipe of an incomplete item, or the recipe a base
-     * item starts here. The station remembers it from the moment of unpacking, because a fast machine can finish the
-     * item before the station looks at it again.
+     * The recipe an item arriving at one of these steps belongs to: the recipe of an incomplete item, or the recipe a
+     * base item starts here. The station remembers it from the moment of unpacking, because a fast machine can finish
+     * the item before the station looks at it again.
      */
     @Nullable
-    public static ResourceLocation recipeOnArrival(RecipeManager recipes, String station, ItemStack stack) {
+    public static ResourceLocation recipeOnArrival(RecipeManager recipes, Set<String> addresses, ItemStack stack) {
         Optional<AssemblyStep> next = StepReader.next(recipes, stack);
         if (next.isPresent()) {
             return next.get().recipeId();
         }
         AddressResolver resolver = Addresses.current();
         for (AssemblyStep first : StepReader.firstSteps(recipes, stack)) {
-            if (resolver.stepAddress(StepNamers.name(first.next())).equals(station)) {
+            if (addresses.contains(resolver.stepAddress(StepNamers.name(first.next())))) {
                 return first.recipeId();
             }
         }

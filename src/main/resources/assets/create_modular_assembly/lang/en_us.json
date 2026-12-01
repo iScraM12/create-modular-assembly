@@ -11,5 +11,9 @@
   "create_modular_assembly.station.set": "Station set to %s",
   "create_modular_assembly.station.set_choice": "Station set to %s (%s of %s; click again for the next)",
   "create_modular_assembly.station.no_step": "No assembly step uses %s",
-  "create_modular_assembly.station.cleared": "Station cleared"
+  "create_modular_assembly.station.cleared": "Station cleared",
+  "create_modular_assembly.station.saw_exit": "Saw exit:",
+  "create_modular_assembly.station.saw_not_up": "The Saw must face up to cut.",
+  "create_modular_assembly.station.saw_backwards": "The Saw pushes items back toward this packager; reverse its rotation.",
+  "create_modular_assembly.station.saw_no_depot": "Put a Depot where the Saw pushes items out, with a second Assembly Packager behind it."
 }
