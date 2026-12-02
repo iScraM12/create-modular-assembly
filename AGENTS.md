@@ -133,6 +133,11 @@ Guidance for AI agents working on Create: Modular Assembly.
 - Text durations scale with length (about 40 ticks plus 0.8 per character; 0.10.3, Marc found 0.10.2 too fast to read). Texts: Ponder reads `create_modular_assembly.ponder.<scene>.header` and `.text_N` (numbered in the order the scene shows them) from the lang file. `tools/ponder/lang.py` copies the English strings from the scene code into `en_us.json`; run it after editing a scene.
 - Checked in the dev client (`/ponder create_modular_assembly:assembly_packager Dev` over RCON opens it; D goes to the next scene).
 
+### 0.10.0 release (2026-12-02)
+
+- Marc approved the Ponder timing with 0.10.3; `next` was merged into main as 0.10.0 and the release job published the GitHub pre-release `v0.10.0` (merge commit 64dbe70, CI jar md5 `f1bbd1f436c1dd3cf7a3690dc03f395c`). `docs/description.md` lists batches, Ponder and JEI (optional).
+- **CurseForge upload of 0.10.0 is on hold** (Marc): 0.9.0 is still in CurseForge's review and he does not want to add to the queue. Once 0.9.0 is approved, upload the jar from the `builds` branch of 64dbe70 as Beta (same settings as 0.9.0, plus JEI as an optional dependency) and paste the new description.
+
 ## The version after: line stations (Marc, 2026-12-01)
 
 Kept out of the next version on purpose: Marc wants fewer features per release so bugs are not overlooked. Design as discussed:
@@ -146,4 +151,4 @@ Kept out of the next version on purpose: Marc wants fewer features per release s
 
 ## Milestones
 
-M0 repo and build · M1 step reading and automatic names (`/modularassembly next`) · M2 working station (passed 2026-12-01: Precision Mechanisms through three Deployer stations with 0.3.2, the Engine Assembly through the cutting and press stations with 0.3.3; 0.3.4 fixes Frogport naming) · M3 playable (passed 2026-12-01 with 0.4.1: start station, screen, goggles, recipe, brass frame) · M4 hooks (passed 2026-12-01 with 0.5.1: datapack step types, Java API, route event, Address Book; gate: a Printer step named and routed by a datapack file alone, with the progress repair for EI's Printer; bug report filed with EI by Marc) · design pass (passed 2026-12-01 with 0.6.1: hatch lens, brass side panels, own screens, lamps while running, book additions and book look, nugget choice, server step names on clients) · M5 ships, trains, release (trains and ships passed 2026-12-01; 0.9.0 beta released on GitHub and submitted to CurseForge the same day).
+M0 repo and build · M1 step reading and automatic names (`/modularassembly next`) · M2 working station (passed 2026-12-01: Precision Mechanisms through three Deployer stations with 0.3.2, the Engine Assembly through the cutting and press stations with 0.3.3; 0.3.4 fixes Frogport naming) · M3 playable (passed 2026-12-01 with 0.4.1: start station, screen, goggles, recipe, brass frame) · M4 hooks (passed 2026-12-01 with 0.5.1: datapack step types, Java API, route event, Address Book; gate: a Printer step named and routed by a datapack file alone, with the progress repair for EI's Printer; bug report filed with EI by Marc) · design pass (passed 2026-12-01 with 0.6.1: hatch lens, brass side panels, own screens, lamps while running, book additions and book look, nugget choice, server step names on clients) · M5 ships, trains, release (trains and ships passed 2026-12-01; 0.9.0 beta released on GitHub and submitted to CurseForge the same day) · next version (0.10.0 on GitHub 2026-12-02: batch mode, JEI, Ponder).
