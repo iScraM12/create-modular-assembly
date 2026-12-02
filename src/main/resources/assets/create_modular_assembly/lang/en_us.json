@@ -26,7 +26,7 @@
   "create_modular_assembly.goggles.last_sent": "Last sent to %s",
   "create_modular_assembly.screen.title": "Assembly Packager",
   "create_modular_assembly.screen.mode_station": "Station",
-  "create_modular_assembly.screen.mode_station_hint": "Pick the step this packager serves. Its Frogport takes the address.",
+  "create_modular_assembly.screen.mode_station_hint": "Pick the step this packager serves, or drop an item on the screen from JEI. Its Frogport takes the address.",
   "create_modular_assembly.screen.mode_start": "Start station",
   "create_modular_assembly.screen.mode_start_hint": "Pick a recipe. The packager sends base items from the chest or vault behind it to the recipe's first step, about one package a second. Redstone pauses it.",
   "create_modular_assembly.screen.click_station": "Click to make this the station's step",
@@ -73,5 +73,7 @@
   "create_modular_assembly.start.filling": "%s of %s %s ready, waiting a moment for a full batch",
   "create_modular_assembly.goggles.batch": "Sends %s per package",
   "create_modular_assembly.screen.batch": "Batch size: %s",
-  "create_modular_assembly.screen.batch_hint": "Base items per package, up to 9 (a package's slots). Every station works through the whole batch and sends it on together, so fewer packages travel. Click for more, right-click for fewer."
+  "create_modular_assembly.screen.batch_hint": "Base items per package, up to 9 (a package's slots). Every station works through the whole batch and sends it on together, so fewer packages travel. Click for more, right-click for fewer.",
+  "create_modular_assembly.screen.dropped": "Step %s",
+  "create_modular_assembly.screen.dropped_choice": "Step %s (%s of %s; drop again for the next)"
 }

@@ -118,6 +118,14 @@ Guidance for AI agents working on Create: Modular Assembly.
 - Smoke test `tools/smoke/m7-batch.txt` (start batches and the partial batch, a press station working through 3 sheets and refusing a second package meanwhile, output and scrap split at the last step, a cutting station handing a 3-item batch with its choice to the exit). The older tests (m2-station, m2-saw, m3-start, m4-repair, m6-choice) still pass with batch size 1. Checked the screen in the dev client: button, count, tooltip, the value reaching the server.
 - Visual check tip: `tools/visual/click.py` moves the pointer to the centre before clicking, which can turn the camera; teleport after the move and click without moving. In creative a stuck left button breaks the block in view, so release buttons if blocks vanish.
 
+### JEI (0.10.1; Marc's pick: drop an item to pick its step, R/U on the screen's icons)
+
+- `compat/jei/ModularAssemblyJeiPlugin` (`@JeiPlugin`, only loaded by JEI, so JEI stays optional). Compiles against `jei-1.21.1-common-api` and `-neoforge-api` (`jei_version` 19.70.0.469, the pack's); the full JEI is `localRuntime` for dev runs. JEI 19.70 needs NeoForge 21.1.238 or newer, so the dev `neo_version` went from 21.1.228 to 21.1.238; `neo_min_version` (what players need) is unchanged.
+- `addGuiScreenHandler`: gives JEI the window's bounds (`IGuiProperties`; the width includes the block drawn right of the window) so JEI shows its list beside the screen, and `getClickableIngredientUnderMouse` returns the grid entry or choice icon under the mouse (`AssemblyPackagerScreen.itemAt`) for R/U.
+- `addGhostIngredientHandler`: in station mode only, the whole window is a drop target for items, and fluids as their bucket. A drop sends `StepsForItemPayloads.Request(item)`; the server answers with `StationAssignment.candidates` (it has the tags clients lack), and the screen picks the first step, or the next one if the station already has one of them (like clicking), scrolls to it and shows a notice in the status line for 3 s ("Step ...", or "no step uses ..."). Nothing is applied until the screen closes, as before.
+- Checked in the dev client with JEI: list beside the screen, dragging a Large Cogwheel picks `deploy/large_cogwheel`, R on the Cogwheel icon opens its recipes.
+- Dev tip: start the client with `< /dev/null` and cap its output (`| head -c 20000000`): without a display NeoForge's early error screen asks y/n in a loop and filled 29 GB of /tmp once. Xvfb's stale `/tmp/.X99-lock` must be removed if Xvfb died.
+
 ## The version after: line stations (Marc, 2026-12-01)
 
 Kept out of the next version on purpose: Marc wants fewer features per release so bugs are not overlooked. Design as discussed:

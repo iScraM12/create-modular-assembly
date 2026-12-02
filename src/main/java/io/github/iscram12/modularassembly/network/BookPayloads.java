@@ -123,6 +123,10 @@ public final class BookPayloads {
         registrar.playToClient(SyncStepNames.TYPE, SyncStepNames.STREAM_CODEC,
             (payload, context) -> context.enqueueWork(() -> StepNameTable.setClient(payload.table())));
         registrar.playToServer(UpdateBook.TYPE, UpdateBook.STREAM_CODEC, BookPayloads::handleUpdate);
+        registrar.playToServer(StepsForItemPayloads.Request.TYPE, StepsForItemPayloads.Request.STREAM_CODEC,
+            StepsForItemPayloads::handleRequest);
+        registrar.playToClient(StepsForItemPayloads.Reply.TYPE, StepsForItemPayloads.Reply.STREAM_CODEC,
+            StepsForItemPayloads::handleReply);
     }
 
     private static void handleUpdate(UpdateBook payload, IPayloadContext context) {
