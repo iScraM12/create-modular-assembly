@@ -90,52 +90,52 @@ public final class MAPonderScenes {
         scene.idle(5);
         scene.world().showSection(util.select().fromTo(3, 3, 3, 3, 3, 4), Direction.DOWN);
         scene.idle(10);
-        scene.overlay().showText(70)
+        scene.overlay().showText(130)
             .text("A station does one step of a sequenced assembly: a Depot with Create's machine for that step above it")
             .attachKeyFrame()
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(depot, Direction.WEST));
-        scene.idle(80);
+        scene.idle(140);
 
         scene.world().showSection(util.select().position(packager), Direction.DOWN);
         scene.idle(10);
-        scene.overlay().showText(60)
+        scene.overlay().showText(100)
             .text("Place an Assembly Packager against the Depot, facing away from it")
             .attachKeyFrame()
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
-        scene.idle(70);
+        scene.idle(110);
 
         scene.overlay().showControls(util.vector().topOf(packager), Pointing.DOWN, 50)
             .rightClick()
             .withItem(AllBlocks.MECHANICAL_PRESS.asStack());
         scene.idle(10);
-        scene.overlay().showText(90)
+        scene.overlay().showText(170)
             .text("Click it with what the step uses: the item a Deployer deploys, a filled bucket for a Spout, or the machine itself for a step without an ingredient, like pressing")
             .attachKeyFrame()
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
-        scene.idle(100);
-        scene.overlay().showText(70)
+        scene.idle(180);
+        scene.overlay().showText(130)
             .text("The station takes that step's address, here press. Its screen, opened with an empty hand, lists every step too")
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
-        scene.idle(80);
+        scene.idle(140);
 
         scene.world().showSection(util.select().position(frogport), Direction.DOWN);
         scene.idle(10);
-        scene.overlay().showText(70)
+        scene.overlay().showText(110)
             .text("A Frogport on top takes the address by itself and catches every package sent there")
             .attachKeyFrame()
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(frogport, Direction.NORTH));
-        scene.idle(80);
+        scene.idle(120);
 
         ItemStack before = sheet(1, 1 / 3f);
         unpack(scene, packager, box("press", before));
         scene.idle(10);
         scene.world().createItemOnBeltLike(depot, Direction.EAST, before);
-        scene.overlay().showText(70)
+        scene.overlay().showText(130)
             .text("When the Depot is free, the packager unpacks a package and leaves the item there while the machine works on it")
             .attachKeyFrame()
             .placeNearTarget()
@@ -150,28 +150,28 @@ public final class MAPonderScenes {
         scene.world().removeItemsFromBelt(depot);
         ItemStack done = item("create:sturdy_sheet");
         scene.world().createItemOnBeltLike(depot, Direction.UP, done);
-        scene.idle(30);
+        scene.idle(80);
 
         scene.world().removeItemsFromBelt(depot);
         packOut(scene, packager, box("output/sturdy_sheet", done));
-        scene.overlay().showText(80)
+        scene.overlay().showText(120)
             .text("Then it packs the item, addressed to the station of its next step, and the Frogport sends it off")
             .attachKeyFrame()
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
-        scene.idle(90);
+        scene.idle(130);
         clear(scene, packager);
-        scene.overlay().showText(90)
+        scene.overlay().showText(130)
             .text("Finished items go to output/<item> and failed ones to scrap/<item>. A Frogport set to output/* collects them all")
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(frogport, Direction.NORTH));
-        scene.idle(100);
-        scene.overlay().showText(90)
+        scene.idle(140);
+        scene.overlay().showText(150)
             .text("A batch from a start station arrives in one package: the station puts its items on the Depot one at a time and sends them on together")
             .attachKeyFrame()
             .placeNearTarget()
             .pointAt(util.vector().topOf(depot));
-        scene.idle(100);
+        scene.idle(160);
     }
 
     public static void startStation(SceneBuilder builder, SceneBuildingUtil util) {
@@ -190,61 +190,61 @@ public final class MAPonderScenes {
         scene.idle(5);
         scene.world().showSection(util.select().position(packager), Direction.DOWN);
         scene.idle(10);
-        scene.overlay().showText(70)
+        scene.overlay().showText(110)
             .text("In front of a chest or vault with base items, an Assembly Packager can start a recipe")
             .attachKeyFrame()
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
-        scene.idle(80);
+        scene.idle(120);
 
         scene.overlay().showControls(util.vector().topOf(packager), Pointing.DOWN, 50).rightClick();
         scene.idle(10);
-        scene.overlay().showText(80)
+        scene.overlay().showText(110)
             .text("Click it with an empty hand and pick the recipe in its screen, under the play button")
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
-        scene.idle(90);
+        scene.idle(120);
 
         scene.world().showSection(util.select().position(frogport), Direction.DOWN);
         scene.idle(10);
         ItemStack sheets = item("create:golden_sheet").copyWithCount(4);
         packOut(scene, packager, box("deploy/cogwheel", sheets));
-        scene.overlay().showText(80)
+        scene.overlay().showText(130)
             .text("It sends base items to the recipe's first step, about one package a second. Its Frogport needs no address")
             .attachKeyFrame()
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(frogport, Direction.NORTH));
-        scene.idle(90);
+        scene.idle(140);
         clear(scene, packager);
-        scene.overlay().showText(100)
+        scene.overlay().showText(170)
             .text("The package button beside the recipes sets the batch size: up to 9 base items per package. Every station works through the whole batch before sending it on")
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
-        scene.idle(110);
+        scene.idle(180);
 
         scene.world().showSection(util.select().position(lever), Direction.DOWN);
         scene.idle(10);
         scene.world().toggleRedstonePower(util.select().position(lever).add(util.select().position(packager)));
         scene.world().modifyBlock(packager, state -> state.setValue(AssemblyPackagerBlock.RUNNING, false), false);
         scene.effects().indicateRedstone(lever);
-        scene.overlay().showText(80)
+        scene.overlay().showText(110)
             .text("A redstone signal pauses it, for example from a Threshold Switch at your output storage")
             .attachKeyFrame()
             .placeNearTarget()
             .pointAt(util.vector().topOf(lever));
-        scene.idle(90);
+        scene.idle(120);
         scene.world().toggleRedstonePower(util.select().position(lever).add(util.select().position(packager)));
         scene.world().modifyBlock(packager, state -> state.setValue(AssemblyPackagerBlock.RUNNING, true), false);
         scene.idle(10);
 
         scene.overlay().showControls(util.vector().topOf(packager), Pointing.DOWN, 60)
             .withItem(new ItemStack(Items.IRON_NUGGET));
-        scene.overlay().showText(100)
+        scene.overlay().showText(160)
             .text("Some steps take one of several items, like the Train Track's iron or zinc nuggets. The button under the batch size picks which one the recipe uses")
             .attachKeyFrame()
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
-        scene.idle(110);
+        scene.idle(170);
     }
 
     public static void addressBook(SceneBuilder builder, SceneBuildingUtil util) {
