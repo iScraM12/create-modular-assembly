@@ -45,10 +45,14 @@ public final class ModularAssemblyCommand {
     }
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-        dispatcher.register(Commands.literal("modularassembly")
+        var root = Commands.literal("modularassembly")
             .then(Commands.literal("next").executes(context -> next(context.getSource())))
             .then(Commands.literal("recipes").executes(context -> recipes(context.getSource())))
-            .then(BookCommand.build()));
+            .then(BookCommand.build());
+        if (!net.neoforged.fml.loading.FMLEnvironment.production) {
+            root.then(DevStructureCommand.build());
+        }
+        dispatcher.register(root);
     }
 
     private static int next(CommandSourceStack source) throws CommandSyntaxException {

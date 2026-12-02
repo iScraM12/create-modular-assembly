@@ -126,6 +126,13 @@ Guidance for AI agents working on Create: Modular Assembly.
 - Checked in the dev client with JEI: list beside the screen, dragging a Large Cogwheel picks `deploy/large_cogwheel`, R on the Cogwheel icon opens its recipes.
 - Dev tip: start the client with `< /dev/null` and cap its output (`| head -c 20000000`): without a display NeoForge's early error screen asks y/n in a loop and filled 29 GB of /tmp once. Xvfb's stale `/tmp/.X99-lock` must be removed if Xvfb died.
 
+### Ponder (0.10.2; Marc's pick: station, start station, Address Book)
+
+- `client/ponder/MAPonderPlugin` (added from `ModularAssemblyClient` via `PonderIndex.addPlugin`) registers `station` and `start_station` for the Assembly Packager and `address_book` for the Address Book, and adds both to Create's `create:high_logistics` tag. Scenes in `client/ponder/MAPonderScenes` (`CreateSceneBuilder`); the packager is animated by setting Create's `animationTicks`/`animationInward`/`heldBox`/`previouslyUnwrapped` like Create's `PonderHilo` (block entities do not run our logic in the Ponder world, which is a client level).
+- Structures `assets/create_modular_assembly/ponder/*.nbt`, built by `tools/ponder/build_scenes.py` in the dev server (checkered snow/white concrete base plate like Create's) and saved by the development-only command `/modularassembly savestructure <name> <from> <to>` (registered only when `!FMLEnvironment.production`; writes `run/ponder/<name>.nbt`). Vanilla structure blocks write files only from their screen (a redstone pulse calls `saveStructure(false)`), so they could not be used over RCON.
+- Texts: Ponder reads `create_modular_assembly.ponder.<scene>.header` and `.text_N` (numbered in the order the scene shows them) from the lang file. `tools/ponder/lang.py` copies the English strings from the scene code into `en_us.json`; run it after editing a scene.
+- Checked in the dev client (`/ponder create_modular_assembly:assembly_packager Dev` over RCON opens it; D goes to the next scene).
+
 ## The version after: line stations (Marc, 2026-12-01)
 
 Kept out of the next version on purpose: Marc wants fewer features per release so bugs are not overlooked. Design as discussed:
