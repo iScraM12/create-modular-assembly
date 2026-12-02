@@ -105,7 +105,7 @@ Guidance for AI agents working on Create: Modular Assembly.
 
 - Planned: **batch mode** (several items with the same next step in one package; Marc's reason: fewer packages and less Frogport croaking), **JEI** for the station screen (Marc's pick: drop an item from JEI on the screen to pick the step(s) it is used in, like clicking the packager with it; and JEI's R/U keys on the screen's grid icons; no dragging products onto a start station), **Ponder scenes** (Marc's pick: station, start station, Address Book).
 - Not needed for now: output and scrap names per station (the book's per-book names are enough). The Address Book recipe Book + Cardboard stays.
-- Still open: the Postbox convenience (from M5), nicer tag names, per-recipe keys in the book (`create:precision_mechanism#2`), KubeJS binding for the route event.
+- Still open then: the Postbox convenience (from M5), nicer tag names, per-recipe keys in the book (`create:precision_mechanism#2`), KubeJS binding for the route event. See "Plan for the next version" below (2026-12-02).
 
 **How the next version is built (Marc, 2026-12-01):** one feature at a time, each with its own test round: batch mode first (it touches routing), then JEI, then Ponder (so the scenes show the final behaviour). Work happens on the `next` branch: CI builds it (and pushes its jar to `builds`) but only main releases. Test builds count up from 0.10.0; merge to main for the release.
 
@@ -179,6 +179,14 @@ Kept out of the next version on purpose: Marc wants fewer features per release s
 - Scenes `cutting` (two-block station with the Saw pushing into the packager, then the three-block one; a log stands in for the item, since Create has no sequenced recipe with a cut step; the Saw's inventory is set with `sawHolds`) and `line` (entry, belt with two Deployers holding Iron Nuggets and a Press, exit; pairing with the book; one Incomplete Track carried with `createItemOnBelt`, `stallBeltItem`, `moveDeployer`, `changeBeltItemTo` and the Press's belt mode; the stop with RUNNING toggled). Both on the Assembly Packager, `line` also on the Address Book. Structures built by `tools/ponder/build_scenes.py cutting line` (scene names as arguments build only those; it now waits a second after clearing the area, because of Create's belt removal).
 - In the Ponder world our packager's `catchItem` refuses everything (client level), so items stay in the Saw or at the belt end until the scene removes them.
 - **0.11.0 released (2026-12-02):** GitHub pre-release `v0.11.0` (release job on merge commit 5c2a107; jar md5 `6ec80a177324af2c58fd078dcdf393ae`, also in Marc's instance). CurseForge: 0.9.0 had been approved by then, so 0.11.0 was uploaded as Beta (display name "Create: Modular Assembly 0.11.0", NeoForge 1.21.1, Java 21, client and server, changelog as HTML, Create required, JEI (238222) optional; found by searching its project ID, the name search finds only addons) and publishes automatically once approved. 0.10.0 was never uploaded to CurseForge; its changes are in 0.11.0. The project description was replaced with `docs/description.md` (converted with Python's `markdown`, pasted as HTML into the description editor after selecting all of it, saved).
+
+## Plan for the next version (Marc, 2026-12-02, after the 0.11.0 release)
+
+- **Planned** (details to be clarified with Marc before building, one feature at a time with a test round each, on `next`):
+  - **Nicer tag names:** steps whose ingredient is a tag are named after the tag path with `/` replaced by `_` (`#c:nuggets/iron` -> `deploy/nuggets_iron`). Make them read like item names (for example `deploy/iron_nugget`). Changing names changes station addresses in existing worlds, so this needs a migration or an option.
+  - **Per-recipe keys in the Address Book:** rename one step of one recipe (`create:precision_mechanism#2`) instead of every step with that address, so two recipes sharing a step can go to different stations.
+  - **KubeJS binding for the route event:** let KubeJS scripts read and change a package's address (`api/AssemblyRouteEvent`), as an optional integration.
+- **Not planned:** the Postbox convenience (a Postbox on an Assembly Packager that names itself and passes packages both ways). Marc does not need it; it is GitHub issue #1 (label enhancement) and will be picked up when someone asks for it.
 
 ## Milestones
 
