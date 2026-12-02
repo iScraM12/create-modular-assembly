@@ -6,6 +6,10 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
 import com.simibubi.create.compat.computercraft.events.PackageEvent;
+import com.simibubi.create.content.kinetics.belt.BeltBlockEntity;
+import com.simibubi.create.content.kinetics.belt.BeltHelper;
+import com.simibubi.create.content.kinetics.belt.behaviour.DirectBeltInputBehaviour;
+import com.simibubi.create.content.kinetics.belt.transport.TransportedItemStack;
 import com.simibubi.create.content.kinetics.saw.SawBlockEntity;
 import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.depot.DepotBlockEntity;
@@ -16,6 +20,7 @@ import com.simibubi.create.content.logistics.packager.PackagerItemHandler;
 import com.simibubi.create.content.logistics.packager.PackagingRequest;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
 import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
+import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import com.simibubi.create.foundation.item.ItemHelper;
 import io.github.iscram12.modularassembly.ModularAssembly;
 import io.github.iscram12.modularassembly.address.AddressResolver;
@@ -32,6 +37,8 @@ import io.github.iscram12.modularassembly.station.StationRouter.Action;
 import io.github.iscram12.modularassembly.station.StationRouter.Role;
 import io.github.iscram12.modularassembly.station.StationRouter.Route;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.Iterator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -74,9 +81,12 @@ import org.jetbrains.annotations.Nullable;
  * whole batch is through, it packs them together, addressed to the station of their next step, or to the output or
  * scrap address once the recipe is done. Packing and the hand-off to a Frogport on top stay Create's own code.
  * <p>
- * Three roles, chosen by setting and layout: a <b>station</b> (a step address is set), a <b>start station</b> (a
- * recipe is chosen; it sends base items from a chest or vault to the recipe's first step), and the <b>exit of a
- * cutting station</b> (a Saw feeds its Depot).
+ * Roles, chosen by setting and layout: a <b>station</b> (a step address is set; its target may also be a belt, which
+ * makes it the entry of a line), a <b>start station</b> (a recipe is chosen; it sends base items from a chest or vault
+ * to the recipe's first step), and an <b>exit</b> (no step address, and a Saw or the end of a belt hands it items, or
+ * a Saw feeds its Depot). Any packager but a start station catches items a Saw or a belt end hands it, through
+ * Create's {@link DirectBeltInputBehaviour}, and sends them on by their progress; a station whose Saw spins back toward
+ * it is a whole cutting station in two blocks.
  */
 public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements IHaveGoggleInformation {
     private static final int ROUTE_INTERVAL = 4;
@@ -92,6 +102,11 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     /** How long a Saw exit waits, with the Saw empty, for the rest of a batch before it sends what came out. */
     private static final int EXIT_TIMEOUT = 100;
     private static final int MAX_EXPECTED = 16;
+    /** How long an exit waits after the last item from a belt, with the belt empty, before its batch may leave. */
+    private static final int CATCH_SETTLE = 20;
+    /** The most caught items waiting to leave; more stay on the belt or in the Saw until a package has gone. */
+    private static final int MAX_CAUGHT = 2 * MAX_BATCH;
+    private static final int MAX_RECENT_RECIPES = 4;
 
     /**
      * A finished item waiting to leave with the rest of its batch.
@@ -152,9 +167,23 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     private long lastArrival;
     /** True while the machine does not take the next item from the queue. */
     private boolean feedRefused;
+    /**
+     * On a packager that catches items: the recipes of incomplete items seen coming (in the Saw, on the belt, caught),
+     * newest last, so a finished item that comes out of the line is told from scrap.
+     */
+    private final LinkedHashSet<ResourceLocation> recentRecipes = new LinkedHashSet<>();
+    /** An item a Saw or belt tried to hand over that the packager could not route, and when. */
+    private ItemStack refusedCatch = ItemStack.EMPTY;
+    private long refusedAt = Long.MIN_VALUE;
 
     public AssemblyPackagerBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
+    }
+
+    @Override
+    public void addBehaviours(List<BlockEntityBehaviour> behaviours) {
+        super.addBehaviours(behaviours);
+        behaviours.add(new DirectBeltInputBehaviour(this).setInsertionHandler(this::catchItem));
     }
 
     public static void registerCapabilities(RegisterCapabilitiesEvent event) {
@@ -346,14 +375,87 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         return saw.getBlockPos().offset(BlockPos.containing(saw.getItemMovementVec()));
     }
 
+    /** A Saw next to this packager that pushes its cut items straight into it (no Depot between). */
+    @Nullable
+    public SawBlockEntity catchingSaw() {
+        if (level == null) {
+            return null;
+        }
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            if (level.getBlockEntity(worldPosition.relative(side)) instanceof SawBlockEntity saw
+                && saw.getBlockState().getValue(BlockStateProperties.FACING) == Direction.UP
+                && sawExit(saw).equals(worldPosition)) {
+                return saw;
+            }
+        }
+        return null;
+    }
+
+    /** The controller of a belt whose end hands its items into this packager, if any. */
+    @Nullable
+    public BeltBlockEntity feedingBelt() {
+        if (level == null) {
+            return null;
+        }
+        for (Direction side : Direction.values()) {
+            if (side == Direction.UP) {
+                continue;
+            }
+            BeltBlockEntity controller = BeltHelper.getControllerBE(level, worldPosition.relative(side));
+            if (controller != null && beltEnd(controller).equals(worldPosition)) {
+                return controller;
+            }
+        }
+        return null;
+    }
+
+    /** The position a belt hands its items to at its end, in the direction it runs. */
+    private static BlockPos beltEnd(BeltBlockEntity controller) {
+        boolean positive = controller.getDirectionAwareBeltMovementSpeed() > 0;
+        return BeltHelper.getPositionForOffset(controller, positive ? controller.beltLength : -1);
+    }
+
+    /** Whether this packager's target is a belt (the entry of a line). */
+    private boolean targetIsBelt() {
+        return level != null && level.getBlockEntity(targetPos()) instanceof BeltBlockEntity;
+    }
+
+    /** Whether the belt in front of this packager runs into it, so items put on it would come straight back. */
+    private boolean targetBeltRunsBack() {
+        if (level == null || !(level.getBlockEntity(targetPos()) instanceof BeltBlockEntity segment)) {
+            return false;
+        }
+        BeltBlockEntity controller = segment.getControllerBE();
+        return controller != null && controller.getSpeed() != 0 && beltEnd(controller).equals(worldPosition);
+    }
+
+    /**
+     * Whether this packager only catches items and sends them on: no step is set, and a Saw or a belt end hands it
+     * items. Its target, if any, is not part of the station.
+     */
+    public boolean catchOnly() {
+        return stationAddress.isEmpty() && startRecipe == null && feedingSaw() == null
+            && (catchingSaw() != null || feedingBelt() != null);
+    }
+
     private Role role(RecipeManager recipes, boolean exit) {
+        return role(recipes, exit, true);
+    }
+
+    /**
+     * @param sawSteps for an exit: whether a Saw's steps count as done here (the last-step fallback for finished
+     *                 items); not for the end of a belt, whose machines this packager does not know
+     */
+    private Role role(RecipeManager recipes, boolean exit, boolean sawSteps) {
         AddressResolver resolver = resolver();
         if (!exit) {
             return Role.station(effectiveStation(), resolver).withChoices(choices);
         }
         Set<String> addresses = new HashSet<>();
-        for (String automatic : StationAssignment.candidates(recipes, AllBlocks.MECHANICAL_SAW.asStack())) {
-            addresses.add(resolver.fromAutomatic(automatic));
+        if (sawSteps) {
+            for (String automatic : StationAssignment.candidates(recipes, AllBlocks.MECHANICAL_SAW.asStack())) {
+                addresses.add(resolver.fromAutomatic(automatic));
+            }
         }
         if (!stationAddress.isEmpty()) {
             addresses.add(effectiveStation());
@@ -362,7 +464,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     }
 
     private String label(boolean exit) {
-        return exit ? "Saw exit" : "Station " + effectiveStation();
+        if (exit) {
+            return feedingBelt() != null && catchingSaw() == null && feedingSaw() == null ? "Line exit" : "Saw exit";
+        }
+        return "Station " + effectiveStation();
     }
 
     /**
@@ -398,12 +503,13 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             return;
         }
         SawBlockEntity saw = feedingSaw();
-        if (saw == null && stationAddress.isEmpty()) {
+        boolean catchOnly = saw == null && catchOnly();
+        if (saw == null && stationAddress.isEmpty() && !catchOnly) {
             setStatus(Component.translatable("create_modular_assembly.station.none").withStyle(ChatFormatting.GOLD));
             return;
         }
-        route(idle, saw);
-        setStatus(stationStatus(saw));
+        route(idle, saw, catchOnly);
+        setStatus(stationStatus(saw, catchOnly));
     }
 
     // Start station
@@ -534,29 +640,35 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
 
     /**
      * One look at the station: finished items move from the Depot to the outgoing list, the next item of the batch goes
-     * onto the Depot, and a complete batch is packed, one package per address, when the packager is free.
+     * onto the Depot, and a complete batch is packed, one package per address, when the packager is free. On an exit
+     * the items come from a Saw or a belt instead ({@link #catchItem}); this only decides when their batch may leave.
      */
-    private void route(boolean mayPack, @Nullable SawBlockEntity saw) {
-        IItemHandler inventory = targetInventory.getInventory();
-        if (inventory == null || inventory instanceof PackagerItemHandler) {
+    private void route(boolean mayPack, @Nullable SawBlockEntity saw, boolean catchOnly) {
+        IItemHandler target = targetInventory.getInventory();
+        boolean hasTarget = target != null && !(target instanceof PackagerItemHandler);
+        if (!hasTarget && !catchOnly) {
             return;
         }
+        // An exit that only catches items ignores whatever is in front of it.
+        IItemHandler inventory = catchOnly || !hasTarget ? NOTHING : target;
         RecipeManager recipes = level.getRecipeManager();
-        boolean exit = saw != null;
+        boolean exit = saw != null || catchOnly;
         if (exit) {
-            // A Saw exit never sees the package; the packager feeding the Saw told it the batch's choices.
+            // An exit never sees the package; the packager feeding the Saw told it the batch's choices.
             List<String> batchChoices = expected.isEmpty() ? List.of() : expected.getFirst().choices();
             if (!batchChoices.equals(choices)) {
                 choices = batchChoices;
                 setChanged();
             }
         }
-        Role role = role(recipes, exit);
+        Role role = role(recipes, saw != null);
         String label = label(exit);
         boolean sawEmpty = true;
-        if (saw != null) {
-            // The item in the Saw is the next one to land here; its recipe tells its finished product from scrap.
-            IItemHandler sawInventory = level.getCapability(Capabilities.ItemHandler.BLOCK, saw.getBlockPos(), Direction.UP);
+        SawBlockEntity watched = saw != null ? saw : catchingSaw();
+        if (watched != null) {
+            // The item in the Saw is the next one to come out; its recipe tells its finished product from scrap.
+            IItemHandler sawInventory = level.getCapability(Capabilities.ItemHandler.BLOCK, watched.getBlockPos(),
+                Direction.UP);
             if (sawInventory != null) {
                 for (int slot = 0; slot < sawInventory.getSlots(); slot++) {
                     ItemStack stack = sawInventory.getStackInSlot(slot);
@@ -565,6 +677,15 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                         noteRecipe(StationRouter.recipeOnArrival(recipes, role, stack));
                     }
                 }
+            }
+        }
+        BeltBlockEntity belt = feedingBelt();
+        boolean beltEmpty = true;
+        if (belt != null) {
+            // Items still on the belt tell which recipes the line works on.
+            for (TransportedItemStack transported : belt.getInventory().getTransportedItems()) {
+                beltEmpty = false;
+                noteRecipe(StationRouter.recipeOnArrival(recipes, role, transported.stack));
             }
         }
         for (int slot = 0; slot < inventory.getSlots(); slot++) {
@@ -610,10 +731,14 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             feed(inventory, recipes, role);
         }
         boolean holding = !isEmpty(inventory) || !isEmpty(queue);
+        long since = level.getGameTime() - lastArrival;
         if (exit) {
             if (expected.isEmpty()) {
-                markReady();
-            } else if (sawEmpty && !holding && hasUnready() && level.getGameTime() - lastArrival > EXIT_TIMEOUT) {
+                // Nobody said how many items to expect: a Saw's items leave right away, a belt's once it is empty.
+                if (belt == null || (beltEmpty && since > CATCH_SETTLE) || since > EXIT_TIMEOUT) {
+                    markReady();
+                }
+            } else if (sawEmpty && !holding && hasUnready() && since > EXIT_TIMEOUT) {
                 // The rest of the batch is not coming (taken out by hand, or the Saw refused it): send what came.
                 if (MAConfig.LOG_ROUTES.get()) {
                     ModularAssembly.LOGGER.info("{} at {}: {} item(s) of the batch did not come out of the Saw; "
@@ -638,6 +763,54 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         }
     }
 
+    /** What an exit that ignores its target looks at: nothing. */
+    private static final IItemHandler NOTHING = new ItemStackHandler(0);
+
+    /**
+     * Takes an item a Saw or the end of a belt hands to this packager and lines it up to leave with its batch,
+     * addressed by its progress like on an exit: to its next step (also when that is this packager's own step), to
+     * output or scrap once finished. An item it cannot route stays where it is, so the line stops and the status says
+     * why. A start station catches nothing.
+     */
+    private ItemStack catchItem(TransportedItemStack transported, Direction side, boolean simulate) {
+        ItemStack stack = transported.stack;
+        if (level == null || level.isClientSide() || startRecipe != null || stack.isEmpty()
+            || outgoing.size() >= MAX_CAUGHT) {
+            return stack;
+        }
+        RecipeManager recipes = level.getRecipeManager();
+        boolean fromSaw = feedingSaw() != null || catchingSaw() != null;
+        List<String> batchChoices = expected.isEmpty() ? choices : expected.getFirst().choices();
+        Role role = role(recipes, true, fromSaw).withChoices(batchChoices);
+        List<ResourceLocation> known = new ArrayList<>(recentRecipes);
+        java.util.Collections.reverse(known);
+        Route route = StationRouter.route(recipes, level.registryAccess(), role, known, stack);
+        if (route.action() != Action.SEND || route.address() == null) {
+            if (!simulate) {
+                refusedAt = level.getGameTime();
+                if (!ItemStack.isSameItemSameComponents(refusedCatch, stack)) {
+                    refusedCatch = stack.copyWithCount(1);
+                    noteIgnored(stack, label(true));
+                }
+            }
+            return stack;
+        }
+        if (simulate) {
+            return ItemStack.EMPTY;
+        }
+        String address = finalAddress(stack, route.kind() != null ? route.kind() : AssemblyRouteEvent.Kind.STEP,
+            route.address());
+        if (address == null) {
+            return stack;
+        }
+        noteRecipe(route.recipe());
+        refusedCatch = ItemStack.EMPTY;
+        outgoing.add(new Outgoing(stack.copy(), address, batchChoices, false));
+        arrived(stack.getCount());
+        setChanged();
+        return ItemStack.EMPTY;
+    }
+
     /** Puts the next queued item on the Depot (or into the Saw) once the one before it has left. */
     private void feed(IItemHandler inventory, RecipeManager recipes, Role role) {
         if (isEmpty(queue) || !isEmpty(inventory)) {
@@ -649,10 +822,12 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             if (next.isEmpty()) {
                 continue;
             }
-            feedRefused = !ItemHandlerHelper.insertItem(inventory, next, true).isEmpty();
-            if (feedRefused) {
+            if (!ItemHandlerHelper.insertItem(inventory, next, true).isEmpty()) {
+                // A belt takes the next item once the one before has moved on; that is no refusal.
+                feedRefused = !targetIsBelt();
                 return;
             }
+            feedRefused = false;
             next = queue.extractItem(slot, 1, false);
             ItemHandlerHelper.insertItem(inventory, next, false);
             // Noted now: a fast machine can finish the item before the station looks again.
@@ -700,6 +875,12 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             return null;
         }
         BlockPos depot = sawExit(saw);
+        if (depot.equals(worldPosition)) {
+            return this;
+        }
+        if (level.getBlockEntity(depot) instanceof AssemblyPackagerBlockEntity direct) {
+            return direct;
+        }
         for (Direction side : Direction.values()) {
             if (level.getBlockEntity(depot.relative(side)) instanceof AssemblyPackagerBlockEntity exit
                 && exit.targetPos().equals(depot) && exit.feedingSaw() == saw) {
@@ -799,8 +980,19 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     }
 
     private void noteRecipe(@Nullable ResourceLocation recipe) {
-        if (recipe != null && !recipe.equals(lastRecipe)) {
+        if (recipe == null) {
+            return;
+        }
+        if (!recipe.equals(lastRecipe)) {
             lastRecipe = recipe;
+            setChanged();
+        }
+        if (recentRecipes.isEmpty() || !recipe.equals(recentRecipes.getLast())) {
+            recentRecipes.remove(recipe);
+            recentRecipes.add(recipe);
+            while (recentRecipes.size() > MAX_RECENT_RECIPES) {
+                recentRecipes.removeFirst();
+            }
             setChanged();
         }
     }
@@ -868,7 +1060,8 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
      */
     @Override
     public boolean unwrapBox(ItemStack box, boolean simulate) {
-        if (startRecipe != null || animationTicks > 0 || level == null || feedingSaw() != null) {
+        if (startRecipe != null || animationTicks > 0 || level == null || feedingSaw() != null || catchOnly()
+            || targetBeltRunsBack()) {
             return false;
         }
         IItemHandler inventory = targetInventory.getInventory();
@@ -903,7 +1096,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             }
         }
         AssemblyPackagerBlockEntity exit = sawExitPackager();
-        if (exit != null) {
+        if (exit != null && exit != this) {
             exit.expectBatch(count(items), choices);
         }
         // What Create's own unwrapBox does once the items are out: the inward animation and the computer event.
@@ -958,12 +1151,17 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         }
     }
 
-    private Component stationStatus(@Nullable SawBlockEntity saw) {
+    private Component stationStatus(@Nullable SawBlockEntity saw, boolean catchOnly) {
         IItemHandler inventory = targetInventory.getInventory();
-        if (inventory == null || inventory instanceof PackagerItemHandler) {
+        if (catchOnly) {
+            inventory = NOTHING;
+        } else if (inventory == null || inventory instanceof PackagerItemHandler) {
             return Component.translatable("create_modular_assembly.station.no_inventory").withStyle(ChatFormatting.RED);
         }
-        Component hint = saw == null ? sawHint() : null;
+        Component hint = saw == null && !catchOnly ? sawHint() : null;
+        if (hint == null && !catchOnly && targetBeltRunsBack()) {
+            hint = Component.translatable("create_modular_assembly.station.belt_runs_back").withStyle(ChatFormatting.RED);
+        }
         if (hint != null) {
             return hint;
         }
@@ -971,6 +1169,20 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (!ready.isEmpty()) {
             return Component.translatable("create_modular_assembly.station.sending", describe(ready),
                 outgoing.stream().filter(Outgoing::ready).findFirst().get().address()).withStyle(ChatFormatting.GRAY);
+        }
+        if (!refusedCatch.isEmpty() && level.getGameTime() - refusedAt <= CATCH_SETTLE) {
+            return Component.translatable("create_modular_assembly.station.blocked", refusedCatch.getHoverName())
+                .withStyle(ChatFormatting.RED);
+        }
+        if (catchOnly) {
+            if (!expected.isEmpty()) {
+                return Component.translatable("create_modular_assembly.station.saw_batch",
+                    expected.getFirst().remaining()).withStyle(ChatFormatting.GRAY);
+            }
+            List<ItemStack> collected = outgoing.stream().map(Outgoing::item).toList();
+            return (collected.isEmpty() ? Component.translatable("create_modular_assembly.station.line_idle")
+                : Component.translatable("create_modular_assembly.station.collecting", describe(collected)))
+                .withStyle(ChatFormatting.GRAY);
         }
         int queued = count(ItemHelper.getNonEmptyStacks(queue));
         if (feedRefused && isEmpty(inventory)) {
@@ -996,9 +1208,9 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         String key;
         if (saw.getBlockState().getValue(BlockStateProperties.FACING) != Direction.UP) {
             key = "create_modular_assembly.station.saw_not_up";
-        } else if (sawExit(saw).equals(worldPosition)) {
-            key = "create_modular_assembly.station.saw_backwards";
-        } else if (!(level.getBlockEntity(sawExit(saw)) instanceof DepotBlockEntity)) {
+        } else if (!sawExit(saw).equals(worldPosition)
+            && !(level.getBlockEntity(sawExit(saw)) instanceof DepotBlockEntity)
+            && !(level.getBlockEntity(sawExit(saw)) instanceof AssemblyPackagerBlockEntity)) {
             key = "create_modular_assembly.station.saw_no_depot";
         } else {
             return null;
@@ -1017,8 +1229,8 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             // An item the packager cannot take out (it is still inside a Saw) waits for the machine to let it go.
             boolean stuck = route.action() == Action.SEND && inventory.extractItem(slot, 1, true).isEmpty();
             return switch (stuck ? Action.STAY : route.action()) {
-                case STAY -> Component.translatable("create_modular_assembly.station.waiting", stack.getHoverName())
-                    .withStyle(ChatFormatting.GRAY);
+                case STAY -> Component.translatable(targetIsBelt() ? "create_modular_assembly.station.on_belt"
+                    : "create_modular_assembly.station.waiting", stack.getHoverName()).withStyle(ChatFormatting.GRAY);
                 case SEND -> Component.translatable("create_modular_assembly.station.sending", stack.getHoverName(),
                     route.address()).withStyle(ChatFormatting.GRAY);
                 case IGNORE -> Component.translatable("create_modular_assembly.station.blocked", stack.getHoverName())
@@ -1038,6 +1250,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         }
         if (feedingSaw() != null) {
             return Component.translatable("create_modular_assembly.role.saw_exit");
+        }
+        if (catchOnly()) {
+            return Component.translatable(catchingSaw() != null ? "create_modular_assembly.role.saw_exit"
+                : "create_modular_assembly.role.line_exit");
         }
         if (!stationAddress.isEmpty()) {
             return Component.translatable("create_modular_assembly.role.station", effectiveStation());
@@ -1123,6 +1339,14 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                 CompoundTag entry = expectedTag.getCompound(i);
                 expected.add(new Expected(entry.getInt("Remaining"), readStrings(entry.getList("Choices", Tag.TAG_STRING))));
             }
+            recentRecipes.clear();
+            ListTag recentTag = tag.getList("RecentRecipes", Tag.TAG_STRING);
+            for (int i = 0; i < recentTag.size(); i++) {
+                ResourceLocation recent = ResourceLocation.tryParse(recentTag.getString(i));
+                if (recent != null) {
+                    recentRecipes.add(recent);
+                }
+            }
             placed = null;
             CompoundTag placedTag = tag.getCompound("Placed");
             ResourceLocation placedRecipe = ResourceLocation.tryParse(placedTag.getString("Recipe"));
@@ -1189,6 +1413,11 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             }
             if (!expectedTag.isEmpty()) {
                 tag.put("Expected", expectedTag);
+            }
+            if (!recentRecipes.isEmpty()) {
+                ListTag recentTag = new ListTag();
+                recentRecipes.forEach(recent -> recentTag.add(StringTag.valueOf(recent.toString())));
+                tag.put("RecentRecipes", recentTag);
             }
         }
         if (!clientPacket && placed != null) {

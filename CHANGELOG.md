@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0 (in development)
+
+- **Catching items:** an Assembly Packager now takes items handed to it by a Mechanical Saw or the end of a belt, and sends them on by their progress.
+- **Shorter cutting stations:** packager + Saw spinning back into it (two blocks), or packager, Saw, packager (three blocks); the Depot layout still works.
+- **Belt entries:** a station facing a belt puts its items onto the belt.
+
 ## 0.10.0 (beta)
 
 - **Batch mode:** a start station sends up to 9 base items per package (the package button in its screen). Every station works through the whole batch one item at a time and sends it on together, so far fewer packages travel. Finished items and scrap leave in separate packages.

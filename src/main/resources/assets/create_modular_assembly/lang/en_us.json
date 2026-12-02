@@ -11,8 +11,7 @@
   "create_modular_assembly.station.no_step": "No assembly step uses %s",
   "create_modular_assembly.station.cleared": "Station cleared",
   "create_modular_assembly.station.saw_not_up": "The Saw must face up to cut.",
-  "create_modular_assembly.station.saw_backwards": "The Saw pushes items back toward this packager; reverse its rotation.",
-  "create_modular_assembly.station.saw_no_depot": "Put a Depot where the Saw pushes items out, with a second Assembly Packager behind it.",
+  "create_modular_assembly.station.saw_no_depot": "Put an Assembly Packager where the Saw pushes items out, or turn the Saw so it pushes them back into this one.",
   "create_modular_assembly.role.station": "Station %s",
   "create_modular_assembly.role.start": "Start station: %s",
   "create_modular_assembly.role.saw_exit": "Exit of a cutting station",
@@ -97,5 +96,10 @@
   "create_modular_assembly.ponder.address_book.text_1": "Every station gets its address automatically. An Address Book names them for a whole factory instead",
   "create_modular_assembly.ponder.address_book.text_2": "Click packagers with the book to link them; it is not used up. Sneak-click to unlink one",
   "create_modular_assembly.ponder.address_book.text_3": "Use the book in your hand to set a prefix and suffix, rename whole step types or single steps, and name where finished items, scrap and everything else go",
-  "create_modular_assembly.ponder.address_book.text_4": "With the prefix north/ and deploy renamed to dep, this station becomes north/dep/cogwheel. Its Frogport follows, and so do the packages sent to it"
+  "create_modular_assembly.ponder.address_book.text_4": "With the prefix north/ and deploy renamed to dep, this station becomes north/dep/cogwheel. Its Frogport follows, and so do the packages sent to it",
+  "create_modular_assembly.role.line_exit": "Exit of a line",
+  "create_modular_assembly.station.line_idle": "waiting for items from the line",
+  "create_modular_assembly.station.collecting": "collecting %s from the line",
+  "create_modular_assembly.station.on_belt": "%s is on its way along the belt",
+  "create_modular_assembly.station.belt_runs_back": "The belt in front runs into this packager; turn it around to feed a line."
 }

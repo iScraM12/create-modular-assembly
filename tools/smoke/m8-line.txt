@@ -1,0 +1,73 @@
+// Line stations, part 1 smoke test (0.11.0), run against ./gradlew runServer with RCON on (see AGENTS.md).
+// Written with the help of Claude, an AI assistant by Anthropic.
+// Needs the test datapack: copy tools/smoke/datapack/ma_smoke into run/world/datapacks/ before starting the server.
+// Recipes: ma_smoke:cut_cut_press (Iron Ingot: cut, cut, press -> Diamond) and ma_smoke:press_cut (Gold Ingot: press, cut -> Emerald).
+datapack enable "file/ma_smoke"
+forceload add 16 -16 64 16
+fill 28 208 -2 50 234 2 minecraft:air
+// 1. Cutting without a Depot: Hopper over Packager A (30) -> Saw (31, pushing +X) -> Packager B (32), which catches the cut item.
+setblock 31 210 0 create:mechanical_saw[facing=up,axis_along_first=false]
+setblock 31 210 -1 create:creative_motor[facing=south]
+setblock 30 210 0 create_modular_assembly:assembly_packager[facing=west]
+setblock 32 210 0 create_modular_assembly:assembly_packager[facing=east]
+setblock 30 211 0 minecraft:hopper[facing=down]
+data merge block 30 210 0 {StationAddress:"cut"}
+#wait 1
+// expect a positive Speed (pushing toward B)
+data get block 31 210 0 Speed
+data modify block 30 211 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"minecraft:iron_ingot",count:1},slot:0},{item:{id:"minecraft:iron_ingot",count:1},slot:1}],"create:package_address":"cut"}}
+#wait 10
+// expect B holding one package addressed cut with both cut Iron Ingots (cut_cut_press step 1), and B's Frogport address untouched (B has no StationAddress)
+data get block 32 210 0 HeldBox
+data get block 32 210 0 StationAddress
+// 2. Two-block cutting station: Packager P (30) feeds the Saw (31), which spins back (-X) into P.
+setblock 31 220 0 create:mechanical_saw[facing=up,axis_along_first=false]
+setblock 31 220 1 create:creative_motor[facing=north]
+setblock 30 220 0 create_modular_assembly:assembly_packager[facing=west]
+setblock 30 221 0 minecraft:hopper[facing=down]
+data merge block 30 220 0 {StationAddress:"cut"}
+#wait 1
+// expect a negative Speed (pushing back toward P)
+data get block 31 220 0 Speed
+data modify block 30 221 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"ma_smoke:press_cut",step:1,progress:0.5}}},slot:0}],"create:package_address":"cut"}}
+#wait 8
+// expect P holding a package for output/emerald (or scrap/flint): the cut was press_cut's last step
+data get block 30 220 0 HeldBox
+// 3. A line: Hopper over Entry E (39) -> belt 40..42 running +X -> Exit X (43). E is a cut station; nothing on the belt cuts,
+// so the items leave X unchanged, addressed to cut again, all three in one package.
+setblock 40 230 1 create:creative_motor[facing=north]
+setblock 40 230 0 create:belt[facing=east,slope=horizontal,part=start,casing=false]{IsController:1b,Index:0,Length:3,Casing:"NONE"}
+setblock 41 230 0 create:belt[facing=east,slope=horizontal,part=middle,casing=false]{Controller:[I;40,230,0],Index:1,Length:3,Casing:"NONE"}
+setblock 42 230 0 create:belt[facing=east,slope=horizontal,part=end,casing=false]{Controller:[I;40,230,0],Index:2,Length:3,Casing:"NONE"}
+setblock 39 230 0 create_modular_assembly:assembly_packager[facing=west]
+setblock 43 230 0 create_modular_assembly:assembly_packager[facing=east]
+setblock 39 231 0 minecraft:hopper[facing=down]
+data merge block 39 230 0 {StationAddress:"cut"}
+#wait 1
+// expect the belt turning (with this motor its items move +X; a motor on the other side, as in part 5, moves them -X)
+data get block 40 230 0 Speed
+data modify block 39 231 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"ma_smoke:press_cut",step:1,progress:0.5}}},slot:0},{item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"ma_smoke:press_cut",step:1,progress:0.5}}},slot:1},{item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"ma_smoke:press_cut",step:1,progress:0.5}}},slot:2}],"create:package_address":"cut"}}
+#wait 12
+// expect X holding one package addressed cut with 3 items, and the belt empty
+data get block 43 230 0 HeldBox
+data get block 40 230 0 Inventory
+data remove block 43 230 0 HeldBox
+// 4. An item the exit cannot route (a plain Iron Ingot) stays at the end of the belt; X does not take it.
+data modify block 39 231 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"minecraft:iron_ingot",count:1},slot:0}],"create:package_address":"cut"}}
+#wait 8
+// expect no package at X and the Iron Ingot still on the belt
+data get block 43 230 0 HeldBox
+data get block 40 230 0 Inventory
+// 5. A belt running into its own entry: E2 refuses packages.
+setblock 46 230 -1 create:creative_motor[facing=south]
+setblock 46 230 0 create:belt[facing=east,slope=horizontal,part=start,casing=false]{IsController:1b,Index:0,Length:2,Casing:"NONE"}
+setblock 47 230 0 create:belt[facing=east,slope=horizontal,part=end,casing=false]{Controller:[I;46,230,0],Index:1,Length:2,Casing:"NONE"}
+setblock 45 230 0 create_modular_assembly:assembly_packager[facing=west]
+setblock 45 231 0 minecraft:hopper[facing=down]
+data merge block 45 230 0 {StationAddress:"cut"}
+data modify block 45 231 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"minecraft:iron_ingot",count:1},slot:0}],"create:package_address":"cut"}}
+#wait 3
+// expect the belt turning toward E2 (PositiveOrder 0b in its Inventory) and the package still in the Hopper
+data get block 46 230 0 Speed
+data get block 46 230 0 Inventory
+data get block 45 231 0 Items
