@@ -1,12 +1,13 @@
 # Changelog
 
-## 0.11.0 (in development)
+## 0.11.0 (beta)
 
 - **Catching items:** an Assembly Packager now takes items handed to it by a Mechanical Saw or the end of a belt, and sends them on by their progress.
 - **Shorter cutting stations:** packager + Saw spinning back into it (two blocks), or packager, Saw, packager (three blocks); the Depot layout still works.
 - **Belt entries:** a station facing a belt puts its items onto the belt.
 - **Lines in the Address Book:** a Lines tab with a name and steps per line; Pair picks a line's entry and exit packagers by clicking them and ticks the steps of the machines found along the belt. The entry announces each batch to its exit.
 - **Stopping on no progress:** a paired exit follows each item along the line; one that comes off unchanged stops the exit (status, flashing side lamps) until a machine on the line does its step again.
+- **Ponder scenes:** cutting stations, and lines (entry, belt, exit, pairing with the book, the stop). The line scene also shows up on the Address Book.
 
 ## 0.10.0 (beta)
 

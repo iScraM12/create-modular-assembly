@@ -31,9 +31,12 @@ public class MAPonderPlugin implements PonderPlugin {
         PonderSceneRegistrationHelper<ItemProviderEntry<?, ?>> entries = helper.withKeyFunction(RegistryEntry::getId);
         entries.forComponents(MABlocks.ASSEMBLY_PACKAGER)
             .addStoryBoard("station", MAPonderScenes::station)
-            .addStoryBoard("start_station", MAPonderScenes::startStation);
+            .addStoryBoard("start_station", MAPonderScenes::startStation)
+            .addStoryBoard("cutting", MAPonderScenes::cutting)
+            .addStoryBoard("line", MAPonderScenes::line);
         entries.forComponents(MAItems.ADDRESS_BOOK)
-            .addStoryBoard("address_book", MAPonderScenes::addressBook);
+            .addStoryBoard("address_book", MAPonderScenes::addressBook)
+            .addStoryBoard("line", MAPonderScenes::line);
     }
 
     @Override

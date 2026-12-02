@@ -16,8 +16,9 @@ A station is a **Depot** with Create's machine for one step above it (Deployer, 
 - **Batches:** a start station can put up to 9 base items in one package. Every station works through the whole batch and sends it on together, so far fewer packages travel (and fewer Frogports croak).
 - **Status at a glance:** a rose-quartz lens in the hatch and the redstone lamps on the sides light up while a station is running, and go dark when it is not set, paused, blocked or missing something. Engineer's Goggles and the screen say what is going on.
 - **Choices:** steps that take one of several items (the Train Track takes iron or zinc nuggets) get a station address per choice, and a start station picks which one its recipe uses.
-- **Cutting:** the Mechanical Saw cannot cut on a Depot, so a cutting station is two packagers with a Saw and a Depot between them.
-- **Ponder:** hold W over the Assembly Packager or the Address Book to watch how stations, start stations and the book work.
+- **Cutting:** the Mechanical Saw cannot cut on a Depot, so a cutting station puts each item into the Saw and catches what it pushes out: one Assembly Packager with a Saw spinning back into it, or two packagers with the Saw between them.
+- **Lines:** machines over a belt can do several steps in a row. An Assembly Packager facing the start of the belt is the line's entry, one where it ends its exit. In the Address Book's Lines tab you name the line and pair entry and exit by clicking them; the book follows the belt, ticks the steps of the machines it finds, and every station with the book sends those steps to the line. The exit sends each item on by its progress, and if an item comes off unchanged (a Deployer with the wrong item, a machine standing still) it stops with a status and flashing lamps until the line is fixed.
+- **Ponder:** hold W over the Assembly Packager or the Address Book to watch how stations, start stations, cutting stations, lines and the book work.
 - **JEI:** drag an item from JEI onto a station's screen to pick the step it is used in; R and U work on the screen's items.
 
 ## Address Book
