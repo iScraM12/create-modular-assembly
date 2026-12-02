@@ -16,11 +16,18 @@ import java.util.function.UnaryOperator;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.UuidArgument;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import io.github.iscram12.modularassembly.book.LinePairing;
+import io.github.iscram12.modularassembly.station.AssemblyPackagerBlockEntity;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.network.chat.Component;
 
 /**
  * Operator commands for Address Books, for servers and scripts and for testing without a player:
- * {@code /modularassembly book <id> show|name|prefix|suffix|rename|unrename}. A book's id is shown in the book's
+ * {@code /modularassembly book <id> show|name|prefix|suffix|rename|unrename|word|unword|line|pair}. A book's id is shown in the book's
  * tooltip with advanced tooltips (F3+H) and by {@code show}.
  */
 final class BookCommand {
@@ -51,7 +58,62 @@ final class BookCommand {
                         .executes(context -> edit(context, table -> table.withWords(
                             put(table.words(), from(context), StringArgumentType.getString(context, "to"))))))))
                 .then(Commands.literal("unword").then(Commands.argument("from", StringArgumentType.string())
-                    .executes(context -> edit(context, table -> table.withWords(remove(table.words(), from(context))))))));
+                    .executes(context -> edit(context, table -> table.withWords(remove(table.words(), from(context)))))))
+                .then(Commands.literal("line")
+                    .then(Commands.literal("add").then(Commands.argument("line", StringArgumentType.string())
+                        .executes(context -> edit(context, table -> table.lineNamed(line(context)) != null ? table
+                            : table.withLine(new BookTable.Line(table.nextLineId(), line(context), List.of()))))))
+                    .then(Commands.literal("step").then(Commands.argument("line", StringArgumentType.string())
+                        .then(Commands.argument("step", StringArgumentType.string())
+                            .executes(context -> edit(context, table -> toggleStep(table, line(context),
+                                StringArgumentType.getString(context, "step")))))))
+                    .then(Commands.literal("remove").then(Commands.argument("line", StringArgumentType.string())
+                        .executes(context -> edit(context, table -> {
+                            List<BookTable.Line> kept = new ArrayList<>(table.lines());
+                            kept.removeIf(other -> other.name().equals(line(context)));
+                            return table.withLines(kept);
+                        })))))
+                .then(Commands.literal("pair").then(Commands.argument("line", StringArgumentType.string())
+                    .then(Commands.argument("entry", BlockPosArgument.blockPos())
+                        .then(Commands.argument("exit", BlockPosArgument.blockPos()).executes(BookCommand::pair))))));
+    }
+
+    private static String line(CommandContext<CommandSourceStack> context) {
+        return StringArgumentType.getString(context, "line");
+    }
+
+    /** Adds a step to a line, or takes it out if the line has it. */
+    private static BookTable toggleStep(BookTable table, String lineName, String step) {
+        BookTable.Line line = table.lineNamed(lineName);
+        if (line == null) {
+            return table;
+        }
+        List<String> steps = new ArrayList<>(line.steps());
+        if (!steps.remove(step)) {
+            steps.add(step);
+        }
+        return table.withLine(line.withSteps(steps));
+    }
+
+    /** Pairs a line's entry and exit like the book does, and ticks the steps found along the line. */
+    private static int pair(CommandContext<CommandSourceStack> context) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        UUID id = UuidArgument.getUuid(context, "id");
+        ServerLevel level = context.getSource().getLevel();
+        BookTable table = AddressBooks.get(context.getSource().getServer()).table(id);
+        BookTable.Line line = table != null ? table.lineNamed(line(context)) : null;
+        BlockPos entryPos = BlockPosArgument.getLoadedBlockPos(context, "entry");
+        BlockPos exitPos = BlockPosArgument.getLoadedBlockPos(context, "exit");
+        if (line == null || !(level.getBlockEntity(entryPos) instanceof AssemblyPackagerBlockEntity entry)
+            || !(level.getBlockEntity(exitPos) instanceof AssemblyPackagerBlockEntity exit)) {
+            context.getSource().sendFailure(Component.literal("Needs an existing line and two Assembly Packagers"));
+            return 0;
+        }
+        int found = LinePairing.pair(level, id, line, entry, exit);
+        BookTable updated = AddressBooks.get(context.getSource().getServer()).table(id);
+        context.getSource().sendSuccess(() -> Component.literal("Paired line " + line.name() + ", " + found
+            + " step(s) found: " + (updated != null && updated.line(line.id()) != null
+            ? updated.line(line.id()).steps() : List.of())), true);
+        return 1;
     }
 
     /** {@code <field> "text"} sets a text field, {@code <field>} alone clears it. */
@@ -109,6 +171,7 @@ final class BookCommand {
     private static String describe(UUID id, BookTable table) {
         return "Address Book " + id + ": \"" + table.name() + "\", prefix \"" + table.prefix() + "\", suffix \""
             + table.suffix() + "\", renames " + table.renames() + ", words " + table.words() + ", output \""
-            + table.output() + "\", scrap \"" + table.scrap() + "\", default \"" + table.unknown() + "\"";
+            + table.output() + "\", scrap \"" + table.scrap() + "\", default \"" + table.unknown() + "\", lines "
+            + table.lines();
     }
 }

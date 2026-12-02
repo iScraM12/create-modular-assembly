@@ -6,6 +6,7 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.content.kinetics.deployer.DeployerBlockEntity;
 import com.simibubi.create.content.kinetics.press.MechanicalPressBlockEntity;
+import com.simibubi.create.content.kinetics.saw.SawBlockEntity;
 import com.simibubi.create.content.kinetics.press.PressingBehaviour.Mode;
 import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.box.PackageStyles;
@@ -304,5 +305,270 @@ public final class MAPonderScenes {
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(firstPort, Direction.SOUTH));
         scene.idle(110);
+    }
+
+    /** An Incomplete Track after this many of its steps (two deploy steps, then pressing). */
+    private static ItemStack track(int step) {
+        ItemStack stack = item("create:incomplete_track");
+        stack.set(AllDataComponents.SEQUENCED_ASSEMBLY, new SequencedAssemblyRecipe.SequencedAssembly(
+            ResourceLocation.parse("create:sequenced_assembly/track"), step, step / 3f));
+        return stack;
+    }
+
+    private static void sawHolds(CreateSceneBuilder scene, BlockPos saw, ItemStack stack) {
+        scene.world().modifyBlockEntity(saw, SawBlockEntity.class, be -> {
+            be.inventory.clear();
+            if (!stack.isEmpty()) {
+                be.inventory.setStackInSlot(0, stack);
+            }
+        });
+    }
+
+    public static void cutting(SceneBuilder builder, SceneBuildingUtil util) {
+        CreateSceneBuilder scene = new CreateSceneBuilder(builder);
+        scene.title("cutting", "Cutting stations");
+        scene.configureBasePlate(0, 0, 7);
+        scene.showBasePlate();
+        BlockPos saw = util.grid().at(3, 1, 2);
+        BlockPos packager = util.grid().at(4, 1, 2);
+        BlockPos frogport = util.grid().at(4, 2, 2);
+        BlockPos feeder = util.grid().at(2, 1, 4);
+        BlockPos saw2 = util.grid().at(3, 1, 4);
+        BlockPos catcher = util.grid().at(4, 1, 4);
+        clear(scene, packager);
+        clear(scene, feeder);
+        clear(scene, catcher);
+        scene.idle(5);
+
+        scene.world().showSection(util.select().fromTo(3, 1, 1, 3, 1, 2), Direction.DOWN);
+        scene.idle(10);
+        scene.overlay().showText(130)
+            .text("Create's Mechanical Saw does not cut items on a Depot. A cutting station puts each item into the Saw instead")
+            .attachKeyFrame()
+            .placeNearTarget()
+            .pointAt(util.vector().topOf(saw));
+        scene.idle(140);
+
+        scene.world().showSection(util.select().position(packager), Direction.DOWN);
+        scene.idle(10);
+        scene.overlay().showText(140)
+            .text("Place an Assembly Packager against the Saw, and turn the Saw so it pushes its items back into the packager")
+            .attachKeyFrame()
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
+        scene.idle(150);
+        scene.overlay().showControls(util.vector().topOf(packager), Pointing.DOWN, 50)
+            .rightClick()
+            .withItem(AllBlocks.MECHANICAL_SAW.asStack());
+        scene.idle(10);
+        scene.world().showSection(util.select().position(frogport), Direction.DOWN);
+        scene.overlay().showText(110)
+            .text("Click it with a Mechanical Saw and put a Frogport on top: it is the cut station")
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
+        scene.idle(120);
+
+        ItemStack log = item("minecraft:oak_log");
+        unpack(scene, packager, box("cut", log));
+        scene.idle(20);
+        sawHolds(scene, saw, log);
+        scene.overlay().showText(110)
+            .text("It puts each item of a package into the Saw...")
+            .attachKeyFrame()
+            .placeNearTarget()
+            .pointAt(util.vector().topOf(saw));
+        scene.idle(60);
+        ItemStack cut = item("minecraft:stripped_oak_log");
+        sawHolds(scene, saw, cut);
+        scene.idle(50);
+        sawHolds(scene, saw, ItemStack.EMPTY);
+        packOut(scene, packager, box("output/stripped_oak_log", cut));
+        scene.overlay().showText(110)
+            .text("...catches what the Saw pushes out, and sends it on to its next step")
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
+        scene.idle(120);
+        clear(scene, packager);
+
+        scene.world().showSection(util.select().fromTo(2, 1, 3, 4, 2, 4), Direction.DOWN);
+        scene.idle(10);
+        scene.overlay().showText(150)
+            .text("If the Saw pushes the other way, a second Assembly Packager there catches the items. It needs no setting, only a Frogport to send from")
+            .attachKeyFrame()
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(catcher, Direction.NORTH));
+        scene.idle(30);
+        unpack(scene, feeder, box("cut", log));
+        scene.idle(20);
+        sawHolds(scene, saw2, log);
+        scene.idle(50);
+        sawHolds(scene, saw2, cut);
+        scene.idle(40);
+        sawHolds(scene, saw2, ItemStack.EMPTY);
+        packOut(scene, catcher, box("output/stripped_oak_log", cut));
+        scene.idle(30);
+        clear(scene, catcher);
+        scene.overlay().showText(130)
+            .text("Stations with a Depot between the Saw and the second packager, from older versions, keep working too")
+            .placeNearTarget()
+            .pointAt(util.vector().topOf(saw2));
+        scene.idle(140);
+    }
+
+    public static void line(SceneBuilder builder, SceneBuildingUtil util) {
+        CreateSceneBuilder scene = new CreateSceneBuilder(builder);
+        scene.title("line", "Lines: several steps on one belt");
+        scene.configureBasePlate(0, 0, 10);
+        scene.scaleSceneView(0.8f);
+        scene.showBasePlate();
+        BlockPos entry = util.grid().at(1, 1, 4);
+        BlockPos exit = util.grid().at(8, 1, 4);
+        BlockPos entryPort = util.grid().at(1, 2, 4);
+        BlockPos exitPort = util.grid().at(8, 2, 4);
+        BlockPos deployer1 = util.grid().at(3, 3, 4);
+        BlockPos deployer2 = util.grid().at(4, 3, 4);
+        BlockPos press = util.grid().at(6, 3, 4);
+        BlockPos beltStart = util.grid().at(2, 1, 4);
+        BlockPos beltEnd = util.grid().at(7, 1, 4);
+        clear(scene, entry);
+        clear(scene, exit);
+        for (BlockPos deployer : List.of(deployer1, deployer2)) {
+            scene.world().modifyBlockEntityNBT(util.select().position(deployer), DeployerBlockEntity.class,
+                nbt -> nbt.put("HeldItem", new ItemStack(Items.IRON_NUGGET).saveOptional(scene.world().getHolderLookupProvider())));
+        }
+        scene.idle(5);
+
+        scene.world().showSection(util.select().fromTo(2, 1, 4, 7, 1, 5), Direction.DOWN);
+        scene.idle(5);
+        scene.world().showSection(util.select().fromTo(3, 3, 4, 6, 3, 5), Direction.DOWN);
+        scene.idle(10);
+        scene.overlay().showText(150)
+            .text("On a line, machines over a belt do several steps one after another. Each machine only works on items whose next step is its own")
+            .attachKeyFrame()
+            .placeNearTarget()
+            .pointAt(util.vector().topOf(util.grid().at(4, 1, 4)));
+        scene.idle(160);
+
+        scene.world().showSection(util.select().fromTo(1, 1, 4, 1, 2, 4), Direction.DOWN);
+        scene.idle(10);
+        scene.overlay().showText(110)
+            .text("An Assembly Packager facing the start of the belt is the line's entry...")
+            .attachKeyFrame()
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(entry, Direction.NORTH));
+        scene.idle(120);
+        scene.world().showSection(util.select().fromTo(8, 1, 4, 8, 2, 4), Direction.DOWN);
+        scene.idle(10);
+        scene.overlay().showText(100)
+            .text("...and one where the belt ends is its exit")
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(exit, Direction.NORTH));
+        scene.idle(110);
+
+        ItemStack book = MAItems.ADDRESS_BOOK.asStack();
+        scene.overlay().showText(130)
+            .text("In an Address Book, open the Lines tab, add a line and press its Pair button")
+            .attachKeyFrame()
+            .independent(20);
+        scene.idle(140);
+        scene.overlay().showControls(util.vector().topOf(entry), Pointing.DOWN, 40).rightClick().withItem(book);
+        scene.overlay().showText(80)
+            .text("Then click the entry...")
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(entry, Direction.NORTH));
+        scene.idle(90);
+        scene.overlay().showControls(util.vector().topOf(exit), Pointing.DOWN, 40).rightClick().withItem(book);
+        scene.overlay().showText(80)
+            .text("...and then the exit")
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(exit, Direction.NORTH));
+        scene.idle(90);
+        scene.overlay().chaseBoundingBoxOutline(PonderPalette.GREEN, deployer1,
+            new net.minecraft.world.phys.AABB(util.grid().at(2, 1, 4)).minmax(new net.minecraft.world.phys.AABB(util.grid().at(7, 3, 4))), 150);
+        scene.overlay().showText(170)
+            .text("The book follows the belt and ticks the steps of the machines it finds. Every station with this book now sends these steps to the line, and the entry's Frogport takes the line's name")
+            .attachKeyFrame()
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(entryPort, Direction.NORTH));
+        scene.idle(180);
+
+        // One item round the line: deploy, deploy, press.
+        unpack(scene, entry, box("tracks", track(0)));
+        scene.idle(20);
+        var item = scene.world().createItemOnBelt(beltStart, Direction.WEST, track(0));
+        scene.overlay().showText(130)
+            .text("The entry puts the items of each package on the belt and tells the exit how many to expect")
+            .attachKeyFrame()
+            .placeNearTarget()
+            .pointAt(util.vector().topOf(beltStart));
+        scene.idle(25);
+        scene.world().stallBeltItem(item, true);
+        scene.world().moveDeployer(deployer1, 1, 15);
+        scene.idle(15);
+        scene.world().changeBeltItemTo(item, track(1));
+        scene.world().moveDeployer(deployer1, -1, 15);
+        scene.idle(15);
+        scene.world().stallBeltItem(item, false);
+        scene.idle(30);
+        scene.world().stallBeltItem(item, true);
+        scene.world().moveDeployer(deployer2, 1, 15);
+        scene.idle(15);
+        scene.world().changeBeltItemTo(item, track(2));
+        scene.world().moveDeployer(deployer2, -1, 15);
+        scene.idle(15);
+        scene.world().stallBeltItem(item, false);
+        scene.idle(60);
+        scene.world().stallBeltItem(item, true);
+        scene.world().modifyBlockEntity(press, MechanicalPressBlockEntity.class,
+            be -> be.getPressingBehaviour().start(Mode.BELT));
+        scene.idle(30);
+        ItemStack done = item("create:track");
+        Vec3 pressTop = util.vector().topOf(util.grid().at(6, 1, 4));
+        scene.world().modifyBlockEntity(press, MechanicalPressBlockEntity.class,
+            be -> be.getPressingBehaviour().makePressingParticleEffect(pressTop, track(2)));
+        scene.world().changeBeltItemTo(item, done);
+        scene.idle(10);
+        scene.world().stallBeltItem(item, false);
+        scene.idle(30);
+        scene.world().removeItemsFromBelt(beltEnd);
+        packOut(scene, exit, box("output/track", done));
+        scene.overlay().showText(150)
+            .text("The exit catches what comes off the belt and sends each batch on by its progress: back to the line, to the station of its next step, or to output")
+            .attachKeyFrame()
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(exit, Direction.NORTH));
+        scene.idle(160);
+        clear(scene, exit);
+
+        // The stop.
+        scene.overlay().showText(170)
+            .text("If an item comes off unchanged, because a Deployer holds the wrong item, a Spout the wrong fluid or a machine stands still, the exit leaves it on the belt and stops")
+            .attachKeyFrame()
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(exit, Direction.NORTH));
+        scene.world().createItemOnBeltLike(beltEnd, Direction.UP, track(0));
+        for (int flash = 0; flash < 8; flash++) {
+            boolean on = flash % 2 == 0;
+            scene.world().modifyBlock(exit, state -> state.setValue(AssemblyPackagerBlock.RUNNING, on), false);
+            scene.idle(10);
+        }
+        scene.idle(100);
+        scene.overlay().showText(150)
+            .text("Its status names the step that was not done, and its side lamps flash. Once a machine on the line does that step again, the line carries on by itself")
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(exit, Direction.NORTH));
+        for (int flash = 0; flash < 8; flash++) {
+            boolean on = flash % 2 == 0;
+            scene.world().modifyBlock(exit, state -> state.setValue(AssemblyPackagerBlock.RUNNING, on), false);
+            scene.idle(10);
+        }
+        scene.world().modifyBlock(exit, state -> state.setValue(AssemblyPackagerBlock.RUNNING, true), false);
+        scene.world().removeItemsFromBelt(beltEnd);
+        scene.idle(90);
+        scene.overlay().showText(130)
+            .text("An empty Deployer or Spout does not stop the line: Create holds the item under it until it gets something")
+            .placeNearTarget()
+            .pointAt(util.vector().topOf(util.grid().at(3, 2, 4)));
+        scene.idle(140);
     }
 }

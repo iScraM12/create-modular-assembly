@@ -141,6 +141,26 @@ public final class StationRouter {
         return unknown(role);
     }
 
+    /**
+     * Routes an item on a packager that knows several recipes it may have come from (an exit catching items from a
+     * belt), newest first: an incomplete item by its own progress, a finished one as output or scrap of the first of
+     * these recipes it belongs to.
+     */
+    public static Route route(RecipeManager recipes, HolderLookup.Provider registries, Role role,
+                              java.util.Collection<ResourceLocation> knownRecipes, ItemStack stack) {
+        Route plain = route(recipes, registries, role, (ResourceLocation) null, stack);
+        if (plain.action() == Action.STAY || plain.kind() == AssemblyRouteEvent.Kind.STEP) {
+            return plain;
+        }
+        for (ResourceLocation known : knownRecipes) {
+            Route route = route(recipes, registries, role, known, stack);
+            if (route.kind() == AssemblyRouteEvent.Kind.OUTPUT || route.kind() == AssemblyRouteEvent.Kind.SCRAP) {
+                return route;
+            }
+        }
+        return plain;
+    }
+
     /** Anything else goes to the Address Book's default address, if it names one; otherwise it blocks the station. */
     private static Route unknown(Role role) {
         String address = role.resolver().unknownAddress();

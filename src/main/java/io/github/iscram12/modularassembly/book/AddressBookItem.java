@@ -24,7 +24,8 @@ import net.minecraft.world.level.Level;
 
 /**
  * Renames addresses for the packagers linked to it. Right-click opens its list; clicking an Assembly Packager links
- * the packager to the book (the book stays in hand), sneak-clicking unlinks it. Every book has its own list, so two
+ * the packager to the book (the book stays in hand), sneak-clicking unlinks it. Armed by the Lines page to pair a line
+ * (it glints), the next clicks pick the line's entry and exit ({@link LinePairing}); sneak-using it cancels. Every book has its own list, so two
  * factories can use different names.
  */
 public class AddressBookItem extends Item {
@@ -53,6 +54,12 @@ public class AddressBookItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
+        if (player.isShiftKeyDown() && stack.has(MADataComponents.PAIRING.get())) {
+            if (!level.isClientSide()) {
+                LinePairing.cancel(player, stack);
+            }
+            return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
+        }
         if (level instanceof ServerLevel serverLevel && player instanceof ServerPlayer serverPlayer) {
             UUID id = ensureId(serverLevel, stack);
             BookPayloads.openEditor(serverPlayer, id, AddressBooks.get(serverLevel.getServer()).table(id));
@@ -69,7 +76,13 @@ public class AddressBookItem extends Item {
         Player player = context.getPlayer();
         if (level instanceof ServerLevel serverLevel && player != null) {
             ItemStack stack = context.getItemInHand();
-            if (player.isShiftKeyDown()) {
+            if (stack.has(MADataComponents.PAIRING.get())) {
+                if (player.isShiftKeyDown()) {
+                    LinePairing.cancel(player, stack);
+                } else {
+                    LinePairing.click(serverLevel, player, stack, packager);
+                }
+            } else if (player.isShiftKeyDown()) {
                 packager.linkBook(null);
                 player.displayClientMessage(Component.translatable("create_modular_assembly.book.unlinked")
                     .withStyle(ChatFormatting.GOLD), true);
@@ -85,6 +98,11 @@ public class AddressBookItem extends Item {
     }
 
     @Override
+    public boolean isFoil(ItemStack stack) {
+        return stack.has(MADataComponents.PAIRING.get()) || super.isFoil(stack);
+    }
+
+    @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         UUID id = stack.get(MADataComponents.BOOK_ID.get());
         BookTable table = id == null ? null : AddressBooks.clientTable(id);
@@ -93,6 +111,16 @@ public class AddressBookItem extends Item {
             return;
         }
         tooltip.add(Component.literal(table.name()).withStyle(ChatFormatting.GOLD));
+        LinePairing.Armed armed = stack.get(MADataComponents.PAIRING.get());
+        BookTable.Line pairing = armed != null ? table.line(armed.lineId()) : null;
+        if (pairing != null) {
+            tooltip.add(Component.translatable(armed.entry().isPresent() ? "create_modular_assembly.book.tooltip_pair_exit"
+                : "create_modular_assembly.book.tooltip_pair_entry", pairing.name()).withStyle(ChatFormatting.YELLOW));
+        }
+        if (!table.lines().isEmpty()) {
+            tooltip.add(Component.translatable("create_modular_assembly.book.tooltip_lines", table.lines().size())
+                .withStyle(ChatFormatting.GRAY));
+        }
         String example = Addresses.forBook(table).fromAutomatic("deploy/cogwheel");
         if (!example.equals("deploy/cogwheel")) {
             tooltip.add(Component.translatable("create_modular_assembly.book.tooltip_affix", example)

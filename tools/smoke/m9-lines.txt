@@ -1,0 +1,63 @@
+// Line stations, part 2 smoke test (0.11.1): lines in the Address Book and pairing. Run against ./gradlew runServer
+// with RCON on (see AGENTS.md).
+// Written with the help of Claude, an AI assistant by Anthropic.
+forceload add 16 -16 64 16
+fill 36 238 -2 50 246 2 minecraft:air
+// Create breaks a removed belt's other segments a tick later, which would also break belts placed right away.
+#wait 1
+// A book with the line "mill".
+modularassembly book 00000000-0000-0000-0000-00000000aaaa line add mill
+// Layout: Hopper over Entry E (39) -> belt 40..43 running +X, a Press over 41, a Deployer with a Cogwheel over 42 -> Exit X (44).
+setblock 40 240 1 create:creative_motor[facing=north]
+setblock 40 240 0 create:belt[facing=east,slope=horizontal,part=start,casing=false]{IsController:1b,Index:0,Length:4,Casing:"NONE"}
+setblock 41 240 0 create:belt[facing=east,slope=horizontal,part=middle,casing=false]{Controller:[I;40,240,0],Index:1,Length:4,Casing:"NONE"}
+setblock 42 240 0 create:belt[facing=east,slope=horizontal,part=middle,casing=false]{Controller:[I;40,240,0],Index:2,Length:4,Casing:"NONE"}
+setblock 43 240 0 create:belt[facing=east,slope=horizontal,part=end,casing=false]{Controller:[I;40,240,0],Index:3,Length:4,Casing:"NONE"}
+setblock 41 242 0 create:mechanical_press[facing=north]
+setblock 41 242 1 create:creative_motor[facing=north]
+setblock 42 242 0 create:deployer[facing=down,axis_along_first=false]
+// The Deployer's HeldItem does not stick through data merge; a Hopper above hands it the Cogwheel.
+setblock 42 243 0 minecraft:hopper[facing=down]
+item replace block 42 243 0 container.0 with create:cogwheel 1
+setblock 39 240 0 create_modular_assembly:assembly_packager[facing=west]
+setblock 44 240 0 create_modular_assembly:assembly_packager[facing=east]
+setblock 39 241 0 minecraft:hopper[facing=down]
+#wait 1
+// 1. Pairing: expect "press" (from the Press) and deploy/cogwheel (from the Deployer) ticked for mill
+modularassembly book 00000000-0000-0000-0000-00000000aaaa pair mill 39 240 0 44 240 0
+// expect E with LineId 1 and Partner 44 240 0, X with ExitLineId 1 and Partner 39 240 0, both linked to the book
+data get block 39 240 0 LineId
+data get block 39 240 0 Partner
+data get block 44 240 0 ExitLineId
+data get block 44 240 0 Partner
+data get block 44 240 0 Book
+// (The belt runs slowly at 16 rpm and stops each item under the Press, so a batch takes about half a minute.)
+// The Deployer does not touch Sturdy Sheets (their steps are filling and pressing).
+// 2. Three Sturdy Sheets after their lava step arrive at E for "mill": the Press presses them on the belt; their next step is
+// press again, which the line does, so X sends all three back to mill in one package, counted by E's announcement.
+data modify block 39 241 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/sturdy_sheet",step:1,progress:0.333}}},slot:0},{item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/sturdy_sheet",step:1,progress:0.333}}},slot:1},{item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/sturdy_sheet",step:1,progress:0.333}}},slot:2}],"create:package_address":"mill"}}
+#wait 1
+// expect X expecting a batch of 3
+data get block 44 240 0 Expected
+#wait 35
+// expect X holding one package for "mill" with 3 Unprocessed Obsidian Sheets at step 2
+data get block 44 240 0 HeldBox
+// 3. Feed it back: after the second press they are finished; X sends 3 Sturdy Sheets to output.
+data modify block 39 241 0 Items append from block 44 240 0 HeldBox
+data remove block 44 240 0 HeldBox
+#wait 35
+// expect output/sturdy_sheet with 3 items
+data get block 44 240 0 HeldBox
+data remove block 44 240 0 HeldBox
+// 4. A station elsewhere with the same book and the step press now has the address mill: renaming the line renames it.
+setblock 48 240 0 create:depot
+setblock 49 240 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 49 240 0 {StationAddress:"press",Book:[I;0,0,0,43690]}
+setblock 48 241 0 minecraft:air
+setblock 49 241 0 create:package_frogport
+#wait 2
+// expect the Frogport's address "mill"
+data get block 49 241 0 AddressFilter
+// 5. Setting a step on the entry ends its line role.
+data merge block 39 240 0 {StationAddress:"cut",LineId:0}
+data get block 39 240 0 LineId

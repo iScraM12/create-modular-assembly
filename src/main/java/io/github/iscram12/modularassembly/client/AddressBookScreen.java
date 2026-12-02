@@ -18,6 +18,8 @@ import io.github.iscram12.modularassembly.network.BookPayloads;
 import io.github.iscram12.modularassembly.step.StepReader;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -39,7 +41,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * {@code tools/textures/paint_book_screen.py}, AI-made). The left page holds the book's name, the prefix and suffix
  * every address gets, where finished items, scrap and other items go, and examples of the result. The right page
  * renames: first whole step types ({@code deploy -> dep} for every Deployer step), then single steps; an empty box
- * keeps the name, and its grey hint shows what the address is now. The book is sent to the server when it closes.
+ * keeps the name, and its grey hint shows what the address is now. Its second tab lists the book's lines: each has a
+ * name (its address), a button for the steps it does and a Pair button that arms the book to pick the line's entry and
+ * exit packagers. The book is sent to the server when it closes.
  */
 public class AddressBookScreen extends AbstractSimiScreen {
     private static final ResourceLocation TEXTURE =
@@ -66,8 +70,31 @@ public class AddressBookScreen extends AbstractSimiScreen {
     private static final int ROW_HEIGHT = 22;
     private static final int FIRST_ROW = 34;
 
+    /** Steps mode: rows are shorter, so more fit. */
+    private static final int STEP_ROWS = 10;
+    private static final int STEP_ROW_HEIGHT = 12;
+    private static final int STEP_FIRST_ROW = 38;
+
     /** One rename on the right page: a whole step type, or a single step address. */
     private record Row(String key, boolean word) {
+    }
+
+    /** What the right page shows. */
+    private enum Mode {
+        RENAMES, LINES, STEPS
+    }
+
+    /** A line as it is being edited. */
+    private static final class EditLine {
+        final int id;
+        String name;
+        final LinkedHashSet<String> steps;
+
+        EditLine(int id, String name, List<String> steps) {
+            this.id = id;
+            this.name = name;
+            this.steps = new LinkedHashSet<>(steps);
+        }
     }
 
     private final UUID id;
@@ -82,6 +109,19 @@ public class AddressBookScreen extends AbstractSimiScreen {
     private String scrap;
     private String unknown;
     private int page;
+    private Mode mode = Mode.RENAMES;
+    private final List<EditLine> lines = new ArrayList<>();
+    private int nextLineId;
+    /** In steps mode: the line whose steps are shown. */
+    private EditLine editing;
+    private String filter = "";
+    /** Every automatic step address the recipes use, sorted. */
+    private final List<String> allSteps = new ArrayList<>();
+    /** The steps listed in steps mode: the line's own first, then the rest, filtered. */
+    private final List<String> shownSteps = new ArrayList<>();
+    /** A line to pair once the book is saved, set by a Pair button. */
+    private int armLine;
+    private final List<net.minecraft.client.gui.components.AbstractWidget> pageWidgets = new ArrayList<>();
 
     private final List<EditBox> rowBoxes = new ArrayList<>();
     private PageButton forward;
@@ -99,6 +139,10 @@ public class AddressBookScreen extends AbstractSimiScreen {
         this.unknown = table.unknown();
         this.renames.putAll(table.renames());
         this.words.putAll(table.words());
+        for (BookTable.Line line : table.lines()) {
+            lines.add(new EditLine(line.id(), line.name(), line.steps()));
+        }
+        this.nextLineId = table.nextLineId();
     }
 
     @Override
@@ -129,7 +173,7 @@ public class AddressBookScreen extends AbstractSimiScreen {
         close.withCallback(this::onClose);
         addRenderableWidget(close);
 
-        buildRows();
+        buildPage();
     }
 
     private EditBox box(int x, int y, int width, String value, int maxLength, Consumer<String> responder,
@@ -182,20 +226,184 @@ public class AddressBookScreen extends AbstractSimiScreen {
         }
         stepWords.forEach(word -> rows.add(new Row(word, true)));
         stepAddresses.forEach(address -> rows.add(new Row(address, false)));
+        allSteps.clear();
+        TreeSet<String> steps = new TreeSet<>(stepAddresses);
+        lines.forEach(line -> steps.addAll(line.steps));
+        allSteps.addAll(steps);
     }
 
     private int pages() {
-        return Math.max(1, (rows.size() + ROWS - 1) / ROWS);
+        int count = switch (mode) {
+            case RENAMES -> rows.size();
+            case LINES -> lines.size() + (lines.size() < BookTable.MAX_LINES ? 1 : 0);
+            case STEPS -> shownSteps.size();
+        };
+        int perPage = mode == Mode.STEPS ? STEP_ROWS : ROWS;
+        return Math.max(1, (count + perPage - 1) / perPage);
     }
 
     private void changePage(int delta) {
         page = Math.max(0, Math.min(pages() - 1, page + delta));
-        buildRows();
+        buildPage();
+    }
+
+    private void setMode(Mode newMode) {
+        mode = newMode;
+        page = 0;
+        if (mode == Mode.STEPS) {
+            filter = "";
+        }
+        buildPage();
+    }
+
+    /** Rebuilds the right page's widgets for the current mode and page. */
+    private void buildPage() {
+        pageWidgets.forEach(this::removeWidget);
+        pageWidgets.clear();
+        rowBoxes.clear();
+        switch (mode) {
+            case RENAMES -> buildRows();
+            case LINES -> buildLines();
+            case STEPS -> buildSteps();
+        }
+        forward.visible = page < pages() - 1;
+        backward.visible = page > 0;
+    }
+
+    private <T extends net.minecraft.client.gui.components.AbstractWidget> T pageWidget(T widget) {
+        pageWidgets.add(widget);
+        return widget;
+    }
+
+    private void buildLines() {
+        for (int slot = 0; slot < ROWS; slot++) {
+            int index = page * ROWS + slot;
+            int rowY = guiTop + FIRST_ROW + slot * ROW_HEIGHT;
+            if (index == lines.size() && lines.size() < BookTable.MAX_LINES) {
+                IconButton add = pageWidget(new IconButton(guiLeft + RIGHT_X, rowY + 2, AllIcons.I_ADD));
+                add.setToolTip(Component.translatable("create_modular_assembly.book.line_add"));
+                add.withCallback(() -> {
+                    int id = nextLineId++;
+                    lines.add(new EditLine(id, "line" + id, List.of()));
+                    buildPage();
+                });
+                addRenderableWidget(add);
+                break;
+            }
+            if (index >= lines.size()) {
+                break;
+            }
+            EditLine line = lines.get(index);
+            EditBox name = box(guiLeft + RIGHT_X + 6, rowY + 10, RIGHT_W - 48, line.name, BookTable.MAX_ADDRESS,
+                value -> line.name = value, null);
+            pageWidget(name);
+            rowBoxes.add(name);
+            IconButton steps = pageWidget(new IconButton(guiLeft + RIGHT_X + RIGHT_W - 40, rowY + 2,
+                AllIcons.I_CONFIG_OPEN));
+            steps.setToolTip(Component.translatable("create_modular_assembly.book.line_steps"));
+            steps.withCallback(() -> {
+                editing = line;
+                setMode(Mode.STEPS);
+            });
+            addRenderableWidget(steps);
+            IconButton pair = pageWidget(new IconButton(guiLeft + RIGHT_X + RIGHT_W - 20, rowY + 2, AllIcons.I_TARGET));
+            pair.setToolTip(Component.translatable("create_modular_assembly.book.line_pair"));
+            pair.withCallback(() -> {
+                if (!BookTable.clean(line.name, BookTable.MAX_ADDRESS).isEmpty()) {
+                    armLine = line.id;
+                    onClose();
+                }
+            });
+            addRenderableWidget(pair);
+        }
+    }
+
+    private void buildSteps() {
+        if (editing == null) {
+            mode = Mode.LINES;
+            buildLines();
+            return;
+        }
+        IconButton back = pageWidget(new IconButton(guiLeft + RIGHT_X + RIGHT_W - 18, guiTop + 6, AllIcons.I_CONFIG_BACK));
+        back.setToolTip(Component.translatable("create_modular_assembly.book.line_back"));
+        back.withCallback(() -> setMode(Mode.LINES));
+        addRenderableWidget(back);
+        EditBox search = box(guiLeft + RIGHT_X + 6, guiTop + 24, RIGHT_W - 6, filter, 32, value -> {
+            filter = value;
+            int keep = page;
+            refreshShownSteps();
+            page = Math.min(keep, pages() - 1);
+            forward.visible = page < pages() - 1;
+            backward.visible = page > 0;
+        }, hint(Component.translatable("create_modular_assembly.book.line_search").getString()));
+        pageWidget(search);
+        refreshShownSteps();
+    }
+
+    /** The line's own steps first, then every other step, both matching the search text. */
+    private void refreshShownSteps() {
+        shownSteps.clear();
+        String needle = filter.strip().toLowerCase(Locale.ROOT);
+        for (String step : editing.steps) {
+            if (step.contains(needle)) {
+                shownSteps.add(step);
+            }
+        }
+        for (String step : allSteps) {
+            if (!editing.steps.contains(step) && step.contains(needle)) {
+                shownSteps.add(step);
+            }
+        }
+    }
+
+    /** The other line that does a step, if any. */
+    private EditLine ownerOf(String step) {
+        for (EditLine line : lines) {
+            if (line != editing && line.steps.contains(step)) {
+                return line;
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        int x = guiLeft;
+        int y = guiTop;
+        if (button == 0 && mouseY >= y + 10 && mouseY < y + 21 && mode != Mode.STEPS) {
+            int renamesWidth = font.width(Component.translatable("create_modular_assembly.book.renames"));
+            if (mouseX >= x + RIGHT_X && mouseX < x + RIGHT_X + renamesWidth) {
+                setMode(Mode.RENAMES);
+                return true;
+            }
+            int linesX = x + RIGHT_X + renamesWidth + 12;
+            int linesWidth = font.width(Component.translatable("create_modular_assembly.book.lines"));
+            if (mouseX >= linesX && mouseX < linesX + linesWidth) {
+                setMode(Mode.LINES);
+                return true;
+            }
+        }
+        if (button == 0 && mode == Mode.STEPS && editing != null && mouseX >= x + RIGHT_X
+            && mouseX < x + RIGHT_X + RIGHT_W && mouseY >= y + STEP_FIRST_ROW
+            && mouseY < y + STEP_FIRST_ROW + STEP_ROWS * STEP_ROW_HEIGHT) {
+            int index = page * STEP_ROWS + (int) ((mouseY - y - STEP_FIRST_ROW) / STEP_ROW_HEIGHT);
+            if (index < shownSteps.size()) {
+                String step = shownSteps.get(index);
+                if (!editing.steps.remove(step)) {
+                    // A step belongs to one line: ticking it here takes it from the other line.
+                    EditLine owner = ownerOf(step);
+                    if (owner != null) {
+                        owner.steps.remove(step);
+                    }
+                    editing.steps.add(step);
+                }
+                return true;
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
     private void buildRows() {
-        rowBoxes.forEach(this::removeWidget);
-        rowBoxes.clear();
         for (int line = 0; line < ROWS; line++) {
             int index = page * ROWS + line;
             if (index >= rows.size()) {
@@ -212,14 +420,17 @@ public class AddressBookScreen extends AbstractSimiScreen {
                     }
                 }, null);
             rowBoxes.add(box);
+            pageWidget(box);
         }
-        forward.visible = page < pages() - 1;
-        backward.visible = page > 0;
     }
 
     /** The book as edited so far, cleaned as the server will clean it. */
     private BookTable edited() {
-        return new BookTable(name, prefix, suffix, renames, words, output, scrap, unknown).cleaned();
+        List<BookTable.Line> bookLines = new ArrayList<>();
+        for (EditLine line : lines) {
+            bookLines.add(new BookTable.Line(line.id, line.name, new ArrayList<>(line.steps)));
+        }
+        return new BookTable(name, prefix, suffix, renames, words, output, scrap, unknown, bookLines).cleaned();
     }
 
     @Override
@@ -258,12 +469,31 @@ public class AddressBookScreen extends AbstractSimiScreen {
             Component.translatable("create_modular_assembly.book.link_hint").getString(), LEFT_W), x + LEFT_X,
             y + HEIGHT - 22, HINT, false);
 
-        // Right page: renames, each with the address it gives now as the box's hint.
-        graphics.drawString(font, Component.translatable("create_modular_assembly.book.renames"), x + RIGHT_X, y + 12,
-            TEXT, false);
+        // Right page: two tabs, renames and lines; the steps of one line in place of the tabs.
+        if (mode == Mode.STEPS && editing != null) {
+            renderSteps(graphics, resolver, x, y);
+        } else {
+            Component renamesTab = Component.translatable("create_modular_assembly.book.renames");
+            Component linesTab = Component.translatable("create_modular_assembly.book.lines");
+            int linesX = x + RIGHT_X + font.width(renamesTab) + 12;
+            graphics.drawString(font, renamesTab, x + RIGHT_X, y + 12, mode == Mode.RENAMES ? TEXT : HINT, false);
+            graphics.drawString(font, linesTab, linesX, y + 12, mode == Mode.LINES ? TEXT : HINT, false);
+            if (mode == Mode.RENAMES) {
+                underline(graphics, x + RIGHT_X, y + 21, font.width(renamesTab));
+                renderRenames(graphics, resolver, x, y);
+            } else {
+                underline(graphics, linesX, y + 21, font.width(linesTab));
+                renderLines(graphics, x, y);
+            }
+        }
+        String pageText = (page + 1) + "/" + pages();
+        graphics.drawString(font, pageText, x + RIGHT_X + 33 - font.width(pageText) / 2, y + HEIGHT - 23, HINT, false);
+    }
+
+    private void renderRenames(GuiGraphics graphics, AddressResolver resolver, int x, int y) {
         graphics.drawString(font, font.plainSubstrByWidth(
             Component.translatable("create_modular_assembly.book.renames_hint").getString(), RIGHT_W), x + RIGHT_X,
-            y + 22, HINT, false);
+            y + 24, HINT, false);
         for (int line = 0; line < rowBoxes.size(); line++) {
             Row row = rows.get(page * ROWS + line);
             int rowY = y + FIRST_ROW + line * ROW_HEIGHT;
@@ -279,8 +509,49 @@ public class AddressBookScreen extends AbstractSimiScreen {
             graphics.drawString(font, Component.translatable("create_modular_assembly.book.no_steps"), x + RIGHT_X,
                 y + FIRST_ROW, HINT, false);
         }
-        String pageText = (page + 1) + "/" + pages();
-        graphics.drawString(font, pageText, x + RIGHT_X + 33 - font.width(pageText) / 2, y + HEIGHT - 23, HINT, false);
+    }
+
+    private void renderLines(GuiGraphics graphics, int x, int y) {
+        graphics.drawString(font, font.plainSubstrByWidth(
+            Component.translatable("create_modular_assembly.book.lines_hint").getString(), RIGHT_W), x + RIGHT_X,
+            y + 24, HINT, false);
+        for (int slot = 0; slot < ROWS; slot++) {
+            int index = page * ROWS + slot;
+            int rowY = y + FIRST_ROW + slot * ROW_HEIGHT;
+            if (index == lines.size()) {
+                if (lines.size() < BookTable.MAX_LINES) {
+                    graphics.drawString(font, Component.translatable("create_modular_assembly.book.line_add"),
+                        x + RIGHT_X + 22, rowY + 7, HINT, false);
+                }
+                break;
+            }
+            EditLine line = lines.get(index);
+            graphics.drawString(font, Component.translatable("create_modular_assembly.book.line_row",
+                line.steps.size()), x + RIGHT_X, rowY, HINT, false);
+            underline(graphics, x + RIGHT_X + 6, rowY + 20, RIGHT_W - 48);
+        }
+    }
+
+    private void renderSteps(GuiGraphics graphics, AddressResolver resolver, int x, int y) {
+        graphics.drawString(font, trimmed(Component.translatable("create_modular_assembly.book.line_steps_of",
+            editing.name).getString(), RIGHT_W - 22), x + RIGHT_X, y + 12, TEXT, false);
+        underline(graphics, x + RIGHT_X + 6, y + 34, RIGHT_W - 6);
+        for (int slot = 0; slot < STEP_ROWS; slot++) {
+            int index = page * STEP_ROWS + slot;
+            if (index >= shownSteps.size()) {
+                break;
+            }
+            String step = shownSteps.get(index);
+            boolean ticked = editing.steps.contains(step);
+            EditLine owner = ticked ? null : ownerOf(step);
+            String text = (ticked ? "\u2611 " : "\u2610 ") + step + (owner != null ? " (" + owner.name + ")" : "");
+            graphics.drawString(font, trimmed(text, RIGHT_W), x + RIGHT_X, y + STEP_FIRST_ROW + slot * STEP_ROW_HEIGHT,
+                ticked ? TEXT : HINT, false);
+        }
+        if (shownSteps.isEmpty()) {
+            graphics.drawString(font, Component.translatable("create_modular_assembly.book.no_steps"), x + RIGHT_X,
+                y + STEP_FIRST_ROW, HINT, false);
+        }
     }
 
     private void label(GuiGraphics graphics, String key, int x, int y) {
@@ -312,6 +583,10 @@ public class AddressBookScreen extends AbstractSimiScreen {
         BookTable edited = edited();
         if (!edited.equals(original.cleaned())) {
             PacketDistributor.sendToServer(new BookPayloads.UpdateBook(id, edited));
+        }
+        if (armLine != 0 && edited.line(armLine) != null) {
+            // After the book itself, so a line just added exists on the server when the book is armed.
+            PacketDistributor.sendToServer(new BookPayloads.ArmBook(id, armLine));
         }
         super.removed();
     }

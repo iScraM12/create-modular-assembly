@@ -48,7 +48,8 @@ public final class Addresses {
     }
 
     /**
-     * An Address Book's version of the automatic scheme. A step renamed on its own keeps its new name; otherwise a
+     * An Address Book's version of the automatic scheme. A step that belongs to one of the book's lines goes to the
+     * line's name. A step renamed on its own keeps its new name; otherwise a
      * renamed step word ({@code deploy -> dep}) changes every step of that type, and the book's prefix and suffix go
      * around it. Step addresses are fitted into 25 characters again afterwards. Output and scrap follow the book's
      * patterns (or the server's) and also get the prefix and suffix; so does the book's default address.
@@ -61,6 +62,10 @@ public final class Addresses {
 
         @Override
         public String fromAutomatic(String automaticStepAddress) {
+            BookTable.Line line = table.lineFor(automaticStepAddress);
+            if (line != null) {
+                return Tokens.fit(line.name());
+            }
             String renamed = table.renames().get(automaticStepAddress);
             if (renamed != null && !renamed.isBlank()) {
                 return Tokens.fit(renamed);
