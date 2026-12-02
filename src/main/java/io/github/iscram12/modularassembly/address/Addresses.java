@@ -61,7 +61,24 @@ public final class Addresses {
         }
 
         @Override
+        public String stepAddress(StepKey key, @org.jetbrains.annotations.Nullable net.minecraft.resources.ResourceLocation recipe,
+                                  int index) {
+            if (recipe != null) {
+                String own = table.recipeRenames().get(RecipeKeys.key(recipe, index));
+                if (own != null && !own.isBlank()) {
+                    return Tokens.fit(own);
+                }
+            }
+            return stepAddress(key);
+        }
+
+        @Override
         public String fromAutomatic(String automaticStepAddress) {
+            if (RecipeKeys.isKey(automaticStepAddress)) {
+                // A station serving one recipe's step: the book's address for it, else the key as it is.
+                String own = table.recipeRenames().get(automaticStepAddress);
+                return own != null && !own.isBlank() ? Tokens.fit(own) : automaticStepAddress;
+            }
             BookTable.Line line = table.lineFor(automaticStepAddress);
             if (line != null) {
                 return Tokens.fit(line.name());

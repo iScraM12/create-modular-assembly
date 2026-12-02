@@ -54,6 +54,24 @@ public final class StationAssignment {
     }
 
     /**
+     * The per-recipe keys of a book ({@link io.github.iscram12.modularassembly.address.RecipeKeys}) whose step the item
+     * stands for, so clicking with it can also pick a step one recipe sends to its own station.
+     */
+    public static List<String> recipeKeys(RecipeManager recipes, ItemStack held, java.util.Collection<String> keys) {
+        Optional<FluidStack> fluid = FluidUtil.getFluidContained(held).filter(stack -> !stack.isEmpty());
+        List<String> found = new ArrayList<>();
+        for (String key : keys) {
+            io.github.iscram12.modularassembly.address.RecipeKeys.parse(key)
+                .flatMap(parsed -> recipes.byKey(parsed.recipe())
+                    .map(holder -> holder.value() instanceof SequencedAssemblyRecipe recipe
+                        && parsed.index() < recipe.getSequence().size() ? recipe.getSequence().get(parsed.index()) : null))
+                .filter(step -> standsFor(step, held, fluid))
+                .ifPresent(step -> found.add(key));
+        }
+        return found;
+    }
+
+    /**
      * Every automatic step address a machine does to the items below it: steps the machine is required for (or the
      * machine a datapack step type names), whose item ingredient is the machine's held item (a Deployer's), whose fluid
      * is in its tank (a Spout's), or that need neither. Used when a line is paired, to tick the steps of its machines.

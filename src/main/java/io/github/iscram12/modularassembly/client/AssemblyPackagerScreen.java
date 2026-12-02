@@ -11,6 +11,8 @@ import com.simibubi.create.foundation.gui.widget.IconButton;
 import io.github.iscram12.modularassembly.ModularAssembly;
 import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.address.Addresses;
+import io.github.iscram12.modularassembly.address.RecipeKeys;
+import io.github.iscram12.modularassembly.book.BookTable;
 import io.github.iscram12.modularassembly.naming.StepNameTable;
 import io.github.iscram12.modularassembly.naming.StepNamers;
 import io.github.iscram12.modularassembly.naming.StepTypes;
@@ -186,6 +188,9 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
 
         Map<String, ItemStack> stepIcons = new TreeMap<>();
         Map<String, Set<String>> stepUsers = new TreeMap<>();
+        // For the book's per-recipe addresses: each key's step (its first choice's automatic address) and recipe.
+        Map<String, String> keySteps = new java.util.HashMap<>();
+        Map<String, String> keyRecipes = new java.util.HashMap<>();
         for (RecipeHolder<SequencedAssemblyRecipe> holder : StepReader.all(recipeManager)) {
             SequencedAssemblyRecipe recipe = holder.value();
             ItemStack result = recipe.getResultItem(registries);
@@ -203,6 +208,8 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
                     stepIcons.computeIfAbsent(automatic, a -> !icon.isEmpty() ? icon
                         : stepIcon(step, choice.key().ingredient() == null));
                     stepUsers.computeIfAbsent(automatic, a -> new LinkedHashSet<>()).add(result.getHoverName().getString());
+                    keySteps.putIfAbsent(RecipeKeys.key(holder.id(), index), automatic);
+                    keyRecipes.putIfAbsent(RecipeKeys.key(holder.id(), index), result.getHoverName().getString());
                 }
                 addresses.add(String.join(" | ", alternatives));
             }
@@ -224,6 +231,21 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
             tooltip.add(Component.translatable("create_modular_assembly.screen.used_by",
                 String.join(", ", stepUsers.get(step.getKey()))).withStyle(ChatFormatting.GRAY));
             steps.add(new Entry(step.getKey(), step.getValue(), tooltip));
+        }
+        BookTable book = be.bookTable();
+        if (book != null) {
+            for (Map.Entry<String, String> own : book.recipeRenames().entrySet()) {
+                String step = keySteps.get(own.getKey());
+                if (step == null) {
+                    continue;
+                }
+                List<Component> tooltip = new ArrayList<>();
+                tooltip.add(Component.literal(resolver.fromAutomatic(own.getKey()))
+                    .withStyle(Style.EMPTY.withColor(headerColor)));
+                tooltip.add(Component.translatable("create_modular_assembly.screen.recipe_own", step,
+                    keyRecipes.get(own.getKey())).withStyle(ChatFormatting.GRAY));
+                steps.add(new Entry(own.getKey(), stepIcons.getOrDefault(step, ItemStack.EMPTY), tooltip));
+            }
         }
     }
 

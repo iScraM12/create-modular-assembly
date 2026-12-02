@@ -1,0 +1,42 @@
+// Per-recipe addresses smoke test (0.12.0), run against ./gradlew runServer with RCON on (see AGENTS.md).
+// Written with the help of Claude, an AI assistant by Anthropic.
+forceload add 16 -16 80 16
+fill 58 218 -2 72 224 2 minecraft:air
+// A book that sends the Precision Mechanism's first step (deploy/cogwheel) to its own station "pm_cog".
+modularassembly book 00000000-0000-0000-0000-00000000cccc recipe "create:sequenced_assembly/precision_mechanism#1" pm_cog
+modularassembly book 00000000-0000-0000-0000-00000000cccc show
+// 1. A station serving that recipe step: its Frogport takes "pm_cog".
+setblock 60 220 0 create:depot
+setblock 61 220 0 create_modular_assembly:assembly_packager[facing=east]
+setblock 61 221 0 create:package_frogport
+data merge block 61 220 0 {StationAddress:"create:sequenced_assembly/precision_mechanism#1",Book:[I;0,0,0,52428]}
+#wait 2
+// expect AddressFilter "pm_cog"
+data get block 61 221 0 AddressFilter
+// 2. A Large Cogwheel station with the same book: a Precision Mechanism whose next step is the Cogwheel (loop 2)
+// goes to pm_cog, not to deploy/cogwheel.
+setblock 64 220 0 create:depot
+setblock 65 220 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 65 220 0 {StationAddress:"deploy/large_cogwheel",Book:[I;0,0,0,52428]}
+data merge block 64 220 0 {HeldItem:{Item:{id:"create:incomplete_precision_mechanism",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/precision_mechanism",step:3,progress:0.2}}}}}
+#wait 3
+// expect a package addressed pm_cog
+data get block 65 220 0 HeldBox
+// 3. The pm_cog station keeps a Golden Sheet (the recipe's base item) for its Deployer.
+data merge block 60 220 0 {HeldItem:{Item:{id:"create:golden_sheet",count:1}}}
+#wait 3
+// expect no package and the Golden Sheet still on the Depot
+data get block 61 220 0 HeldBox
+data get block 60 220 0 HeldItem
+// 4. A plain deploy/cogwheel station with the book does not take that step any more: the sheet stays and blocks.
+setblock 68 220 0 create:depot
+setblock 69 220 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 69 220 0 {StationAddress:"deploy/cogwheel",Book:[I;0,0,0,52428]}
+data merge block 68 220 0 {HeldItem:{Item:{id:"create:golden_sheet",count:1}}}
+#wait 3
+data get block 69 220 0 HeldBox
+// 5. Without the book's entry, the pm_cog station falls back to the step's normal address.
+modularassembly book 00000000-0000-0000-0000-00000000cccc unrecipe "create:sequenced_assembly/precision_mechanism#1"
+#wait 2
+// expect AddressFilter "deploy/cogwheel"
+data get block 61 221 0 AddressFilter

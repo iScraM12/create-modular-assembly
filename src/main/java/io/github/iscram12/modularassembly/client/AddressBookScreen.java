@@ -10,6 +10,7 @@ import com.simibubi.create.foundation.gui.widget.IconButton;
 import io.github.iscram12.modularassembly.ModularAssembly;
 import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.address.Addresses;
+import io.github.iscram12.modularassembly.address.RecipeKeys;
 import io.github.iscram12.modularassembly.book.AddressText;
 import io.github.iscram12.modularassembly.book.BookTable;
 import io.github.iscram12.modularassembly.config.MAConfig;
@@ -33,6 +34,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -43,7 +45,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * renames: first whole step types ({@code deploy -> dep} for every Deployer step), then single steps; an empty box
  * keeps the name, and its grey hint shows what the address is now. Its second tab lists the book's lines: each has a
  * name (its address), a button for the steps it does and a Pair button that arms the book to pick the line's entry and
- * exit packagers. The book is sent to the server when it closes.
+ * exit packagers. The third tab lists the sequenced recipes: open one to give any of its steps an address of its own,
+ * for that recipe only. The book is sent to the server when it closes.
  */
 public class AddressBookScreen extends AbstractSimiScreen {
     private static final ResourceLocation TEXTURE =
@@ -70,6 +73,9 @@ public class AddressBookScreen extends AbstractSimiScreen {
     private static final int ROW_HEIGHT = 22;
     private static final int FIRST_ROW = 34;
 
+    /** Space between the right page's tab titles. */
+    private static final int TAB_GAP = 10;
+
     /** Steps mode: rows are shorter, so more fit. */
     private static final int STEP_ROWS = 10;
     private static final int STEP_ROW_HEIGHT = 12;
@@ -81,7 +87,22 @@ public class AddressBookScreen extends AbstractSimiScreen {
 
     /** What the right page shows. */
     private enum Mode {
-        RENAMES, LINES, STEPS
+        RENAMES, LINES, STEPS, RECIPES, RECIPE
+    }
+
+    /** Recipes mode: one row per recipe, with its result's icon. */
+    private static final int RECIPE_ROWS = 6;
+    private static final int RECIPE_ROW_HEIGHT = 20;
+    private static final int RECIPE_FIRST_ROW = 38;
+
+    /**
+     * A sequenced recipe as the Recipes tab lists it.
+     *
+     * @param steps for each step of its sequence, its automatic address (every choice, joined with " | ")
+     * @param automatic for each step, the automatic address of its first choice, for the hint
+     */
+    private record RecipeRow(ResourceLocation id, ItemStack result, String name, List<String> steps,
+                             List<String> automatic) {
     }
 
     /** A line as it is being edited. */
@@ -122,6 +143,13 @@ public class AddressBookScreen extends AbstractSimiScreen {
     /** A line to pair once the book is saved, set by a Pair button. */
     private int armLine;
     private final List<net.minecraft.client.gui.components.AbstractWidget> pageWidgets = new ArrayList<>();
+    /** Per-recipe addresses as edited, keyed like {@link RecipeKeys}. */
+    private final Map<String, String> recipeRenames = new LinkedHashMap<>();
+    private final List<RecipeRow> allRecipes = new ArrayList<>();
+    private final List<RecipeRow> shownRecipes = new ArrayList<>();
+    private String recipeFilter = "";
+    /** In recipe mode: the recipe whose steps are shown. */
+    private RecipeRow openRecipe;
 
     private final List<EditBox> rowBoxes = new ArrayList<>();
     private PageButton forward;
@@ -143,6 +171,7 @@ public class AddressBookScreen extends AbstractSimiScreen {
             lines.add(new EditLine(line.id(), line.name(), line.steps()));
         }
         this.nextLineId = table.nextLineId();
+        this.recipeRenames.putAll(table.recipeRenames());
     }
 
     @Override
@@ -214,15 +243,27 @@ public class AddressBookScreen extends AbstractSimiScreen {
         TreeSet<String> stepWords = new TreeSet<>(words.keySet());
         TreeSet<String> stepAddresses = new TreeSet<>(renames.keySet());
         if (minecraft != null && minecraft.level != null) {
+            allRecipes.clear();
             for (RecipeHolder<SequencedAssemblyRecipe> holder : StepReader.all(minecraft.level.getRecipeManager())) {
                 List<SequencedRecipe<?>> sequence = holder.value().getSequence();
+                List<String> recipeSteps = new ArrayList<>();
+                List<String> recipeAutomatic = new ArrayList<>();
                 for (int index = 0; index < sequence.size(); index++) {
+                    List<String> alternatives = new ArrayList<>();
                     for (StepNameTable.Entry choice : StepNameTable.clientChoices(holder.id(), index, sequence.get(index))) {
                         stepWords.add(choice.key().step());
-                        stepAddresses.add(Addresses.AUTOMATIC.stepAddress(choice.key()));
+                        String automatic = Addresses.AUTOMATIC.stepAddress(choice.key());
+                        stepAddresses.add(automatic);
+                        alternatives.add(automatic);
                     }
+                    recipeSteps.add(String.join(" | ", alternatives));
+                    recipeAutomatic.add(alternatives.isEmpty() ? "" : alternatives.getFirst());
                 }
+                ItemStack result = holder.value().getResultItem(minecraft.level.registryAccess());
+                allRecipes.add(new RecipeRow(holder.id(), result, result.getHoverName().getString(), recipeSteps,
+                    recipeAutomatic));
             }
+            allRecipes.sort(java.util.Comparator.comparing(RecipeRow::name).thenComparing(row -> row.id().toString()));
         }
         stepWords.forEach(word -> rows.add(new Row(word, true)));
         stepAddresses.forEach(address -> rows.add(new Row(address, false)));
@@ -237,8 +278,14 @@ public class AddressBookScreen extends AbstractSimiScreen {
             case RENAMES -> rows.size();
             case LINES -> lines.size() + (lines.size() < BookTable.MAX_LINES ? 1 : 0);
             case STEPS -> shownSteps.size();
+            case RECIPES -> shownRecipes.size();
+            case RECIPE -> openRecipe != null ? openRecipe.steps().size() : 0;
         };
-        int perPage = mode == Mode.STEPS ? STEP_ROWS : ROWS;
+        int perPage = switch (mode) {
+            case STEPS -> STEP_ROWS;
+            case RECIPES -> RECIPE_ROWS;
+            default -> ROWS;
+        };
         return Math.max(1, (count + perPage - 1) / perPage);
     }
 
@@ -256,6 +303,60 @@ public class AddressBookScreen extends AbstractSimiScreen {
         buildPage();
     }
 
+    private void buildRecipes() {
+        EditBox search = box(guiLeft + RIGHT_X + 6, guiTop + 24, RIGHT_W - 6, recipeFilter, 32, value -> {
+            recipeFilter = value;
+            int keep = page;
+            refreshShownRecipes();
+            page = Math.min(keep, pages() - 1);
+            forward.visible = page < pages() - 1;
+            backward.visible = page > 0;
+        }, hint(Component.translatable("create_modular_assembly.book.line_search").getString()));
+        pageWidget(search);
+        refreshShownRecipes();
+    }
+
+    private void refreshShownRecipes() {
+        shownRecipes.clear();
+        String needle = recipeFilter.strip().toLowerCase(Locale.ROOT);
+        for (RecipeRow row : allRecipes) {
+            if (row.name().toLowerCase(Locale.ROOT).contains(needle) || row.id().toString().contains(needle)) {
+                shownRecipes.add(row);
+            }
+        }
+    }
+
+    /** One box per step of the open recipe: an address for this recipe's step only. */
+    private void buildRecipe() {
+        if (openRecipe == null) {
+            mode = Mode.RECIPES;
+            buildRecipes();
+            return;
+        }
+        IconButton back = pageWidget(new IconButton(guiLeft + RIGHT_X + RIGHT_W - 18, guiTop + 6, AllIcons.I_CONFIG_BACK));
+        back.setToolTip(Component.translatable("create_modular_assembly.book.recipe_back"));
+        back.withCallback(() -> setMode(Mode.RECIPES));
+        addRenderableWidget(back);
+        for (int slot = 0; slot < ROWS; slot++) {
+            int index = page * ROWS + slot;
+            if (index >= openRecipe.steps().size()) {
+                break;
+            }
+            String key = RecipeKeys.key(openRecipe.id(), index);
+            int rowY = guiTop + FIRST_ROW + slot * ROW_HEIGHT;
+            EditBox box = box(guiLeft + RIGHT_X + 6, rowY + 10, RIGHT_W - 6, recipeRenames.getOrDefault(key, ""),
+                BookTable.MAX_ADDRESS, value -> {
+                    if (value.isBlank()) {
+                        recipeRenames.remove(key);
+                    } else {
+                        recipeRenames.put(key, value);
+                    }
+                }, null);
+            rowBoxes.add(box);
+            pageWidget(box);
+        }
+    }
+
     /** Rebuilds the right page's widgets for the current mode and page. */
     private void buildPage() {
         pageWidgets.forEach(this::removeWidget);
@@ -265,6 +366,8 @@ public class AddressBookScreen extends AbstractSimiScreen {
             case RENAMES -> buildRows();
             case LINES -> buildLines();
             case STEPS -> buildSteps();
+            case RECIPES -> buildRecipes();
+            case RECIPE -> buildRecipe();
         }
         forward.visible = page < pages() - 1;
         backward.visible = page > 0;
@@ -370,16 +473,31 @@ public class AddressBookScreen extends AbstractSimiScreen {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         int x = guiLeft;
         int y = guiTop;
-        if (button == 0 && mouseY >= y + 10 && mouseY < y + 21 && mode != Mode.STEPS) {
+        if (button == 0 && mouseY >= y + 10 && mouseY < y + 21 && mode != Mode.STEPS && mode != Mode.RECIPE) {
             int renamesWidth = font.width(Component.translatable("create_modular_assembly.book.renames"));
             if (mouseX >= x + RIGHT_X && mouseX < x + RIGHT_X + renamesWidth) {
                 setMode(Mode.RENAMES);
                 return true;
             }
-            int linesX = x + RIGHT_X + renamesWidth + 12;
+            int linesX = x + RIGHT_X + renamesWidth + TAB_GAP;
             int linesWidth = font.width(Component.translatable("create_modular_assembly.book.lines"));
             if (mouseX >= linesX && mouseX < linesX + linesWidth) {
                 setMode(Mode.LINES);
+                return true;
+            }
+            int recipesX = linesX + linesWidth + TAB_GAP;
+            int recipesWidth = font.width(Component.translatable("create_modular_assembly.book.recipes"));
+            if (mouseX >= recipesX && mouseX < recipesX + recipesWidth) {
+                setMode(Mode.RECIPES);
+                return true;
+            }
+        }
+        if (button == 0 && mode == Mode.RECIPES && mouseX >= x + RIGHT_X && mouseX < x + RIGHT_X + RIGHT_W
+            && mouseY >= y + RECIPE_FIRST_ROW && mouseY < y + RECIPE_FIRST_ROW + RECIPE_ROWS * RECIPE_ROW_HEIGHT) {
+            int index = page * RECIPE_ROWS + (int) ((mouseY - y - RECIPE_FIRST_ROW) / RECIPE_ROW_HEIGHT);
+            if (index < shownRecipes.size()) {
+                openRecipe = shownRecipes.get(index);
+                setMode(Mode.RECIPE);
                 return true;
             }
         }
@@ -430,7 +548,8 @@ public class AddressBookScreen extends AbstractSimiScreen {
         for (EditLine line : lines) {
             bookLines.add(new BookTable.Line(line.id, line.name, new ArrayList<>(line.steps)));
         }
-        return new BookTable(name, prefix, suffix, renames, words, output, scrap, unknown, bookLines).cleaned();
+        return new BookTable(name, prefix, suffix, renames, words, output, scrap, unknown, bookLines,
+            recipeRenames).cleaned();
     }
 
     @Override
@@ -469,21 +588,29 @@ public class AddressBookScreen extends AbstractSimiScreen {
             Component.translatable("create_modular_assembly.book.link_hint").getString(), LEFT_W), x + LEFT_X,
             y + HEIGHT - 22, HINT, false);
 
-        // Right page: two tabs, renames and lines; the steps of one line in place of the tabs.
+        // Right page: three tabs (renames, lines, recipes); a line's steps or a recipe's steps in place of the tabs.
         if (mode == Mode.STEPS && editing != null) {
             renderSteps(graphics, resolver, x, y);
+        } else if (mode == Mode.RECIPE && openRecipe != null) {
+            renderRecipe(graphics, resolver, x, y);
         } else {
             Component renamesTab = Component.translatable("create_modular_assembly.book.renames");
             Component linesTab = Component.translatable("create_modular_assembly.book.lines");
-            int linesX = x + RIGHT_X + font.width(renamesTab) + 12;
+            Component recipesTab = Component.translatable("create_modular_assembly.book.recipes");
+            int linesX = x + RIGHT_X + font.width(renamesTab) + TAB_GAP;
+            int recipesX = linesX + font.width(linesTab) + TAB_GAP;
             graphics.drawString(font, renamesTab, x + RIGHT_X, y + 12, mode == Mode.RENAMES ? TEXT : HINT, false);
             graphics.drawString(font, linesTab, linesX, y + 12, mode == Mode.LINES ? TEXT : HINT, false);
+            graphics.drawString(font, recipesTab, recipesX, y + 12, mode == Mode.RECIPES ? TEXT : HINT, false);
             if (mode == Mode.RENAMES) {
                 underline(graphics, x + RIGHT_X, y + 21, font.width(renamesTab));
                 renderRenames(graphics, resolver, x, y);
-            } else {
+            } else if (mode == Mode.LINES) {
                 underline(graphics, linesX, y + 21, font.width(linesTab));
                 renderLines(graphics, x, y);
+            } else {
+                underline(graphics, recipesX, y + 21, font.width(recipesTab));
+                renderRecipes(graphics, x, y);
             }
         }
         String pageText = (page + 1) + "/" + pages();
@@ -529,6 +656,46 @@ public class AddressBookScreen extends AbstractSimiScreen {
             graphics.drawString(font, Component.translatable("create_modular_assembly.book.line_row",
                 line.steps.size()), x + RIGHT_X, rowY, HINT, false);
             underline(graphics, x + RIGHT_X + 6, rowY + 20, RIGHT_W - 48);
+        }
+    }
+
+    private void renderRecipes(GuiGraphics graphics, int x, int y) {
+        underline(graphics, x + RIGHT_X + 6, y + 34, RIGHT_W - 6);
+        for (int slot = 0; slot < RECIPE_ROWS; slot++) {
+            int index = page * RECIPE_ROWS + slot;
+            if (index >= shownRecipes.size()) {
+                break;
+            }
+            RecipeRow row = shownRecipes.get(index);
+            int rowY = y + RECIPE_FIRST_ROW + slot * RECIPE_ROW_HEIGHT;
+            graphics.renderItem(row.result(), x + RIGHT_X, rowY);
+            long own = java.util.stream.IntStream.range(0, row.steps().size())
+                .filter(step -> recipeRenames.containsKey(RecipeKeys.key(row.id(), step))).count();
+            String text = row.name() + (own > 0 ? " (" + own + ")" : "");
+            graphics.drawString(font, trimmed(text, RIGHT_W - 20), x + RIGHT_X + 19, rowY + 4, own > 0 ? TEXT : HINT,
+                false);
+        }
+        if (shownRecipes.isEmpty()) {
+            graphics.drawString(font, Component.translatable("create_modular_assembly.book.no_steps"), x + RIGHT_X,
+                y + RECIPE_FIRST_ROW, HINT, false);
+        }
+    }
+
+    private void renderRecipe(GuiGraphics graphics, AddressResolver resolver, int x, int y) {
+        graphics.renderItem(openRecipe.result(), x + RIGHT_X, y + 7);
+        graphics.drawString(font, trimmed(openRecipe.name(), RIGHT_W - 40), x + RIGHT_X + 19, y + 12, TEXT, false);
+        graphics.drawString(font, font.plainSubstrByWidth(
+            Component.translatable("create_modular_assembly.book.recipe_hint").getString(), RIGHT_W), x + RIGHT_X,
+            y + 24, HINT, false);
+        for (int line = 0; line < rowBoxes.size(); line++) {
+            int index = page * ROWS + line;
+            int rowY = y + FIRST_ROW + line * ROW_HEIGHT;
+            graphics.drawString(font, trimmed((index + 1) + ". " + openRecipe.steps().get(index), RIGHT_W), x + RIGHT_X,
+                rowY, HINT, false);
+            underline(graphics, x + RIGHT_X + 6, rowY + 20, RIGHT_W - 6);
+            String automatic = openRecipe.automatic().get(index);
+            rowBoxes.get(line).setHint(hint(trimmed(automatic.isEmpty() ? "" : resolver.fromAutomatic(automatic),
+                RIGHT_W - 6)));
         }
     }
 

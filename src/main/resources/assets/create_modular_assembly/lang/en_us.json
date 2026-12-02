@@ -147,5 +147,9 @@
   "create_modular_assembly.ponder.line.text_9": "The exit catches what comes off the belt and sends each batch on by its progress: back to the line, to the station of its next step, or to output",
   "create_modular_assembly.ponder.line.text_10": "If an item comes off unchanged, because a Deployer holds the wrong item, a Spout the wrong fluid or a machine stands still, the exit leaves it on the belt and stops",
   "create_modular_assembly.ponder.line.text_11": "Its status names the step that was not done, and its side lamps flash. Once a machine on the line does that step again, the line carries on by itself",
-  "create_modular_assembly.ponder.line.text_12": "An empty Deployer or Spout does not stop the line: Create holds the item under it until it gets something"
+  "create_modular_assembly.ponder.line.text_12": "An empty Deployer or Spout does not stop the line: Create holds the item under it until it gets something",
+  "create_modular_assembly.book.recipes": "Recipes",
+  "create_modular_assembly.book.recipe_back": "Back to the recipes",
+  "create_modular_assembly.book.recipe_hint": "For this recipe only",
+  "create_modular_assembly.screen.recipe_own": "%s, for %s only"
 }

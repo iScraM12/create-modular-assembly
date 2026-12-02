@@ -36,6 +36,7 @@ import io.github.iscram12.modularassembly.registry.MADataComponents;
 import io.github.iscram12.modularassembly.station.StationRouter.Action;
 import io.github.iscram12.modularassembly.station.StationRouter.Role;
 import io.github.iscram12.modularassembly.station.StationRouter.Route;
+import io.github.iscram12.modularassembly.address.RecipeKeys;
 import io.github.iscram12.modularassembly.step.AssemblyStep;
 import io.github.iscram12.modularassembly.step.StepReader;
 import java.util.ArrayDeque;
@@ -246,10 +247,29 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (line != null) {
             return io.github.iscram12.modularassembly.naming.Tokens.fit(line.name());
         }
-        return stationAddress.isEmpty() ? "" : resolver().fromAutomatic(stationAddress);
+        if (stationAddress.isEmpty()) {
+            return "";
+        }
+        String address = resolver().fromAutomatic(stationAddress);
+        if (RecipeKeys.isKey(address) && level != null) {
+            // A recipe's step whose own address the book no longer has: the step's normal address.
+            address = RecipeKeys.parse(address)
+                .flatMap(key -> level.getRecipeManager().byKey(key.recipe())
+                    .map(holder -> holder.value() instanceof SequencedAssemblyRecipe recipe
+                        && key.index() < recipe.getSequence().size()
+                        ? resolver().stepAddress(StepNamers.name(recipe.getSequence().get(key.index()))) : null))
+                .orElse("");
+        }
+        return address;
     }
 
-    /** The line this packager is the entry of, if its book still has it. Works on both sides. */
+    /** The table of the Address Book this packager uses, if any. Works on both sides. */
+    @Nullable
+    public BookTable bookTable() {
+        return AddressBooks.lookup(level, bookId);
+    }
+
+        /** The line this packager is the entry of, if its book still has it. Works on both sides. */
     @Nullable
     public BookTable.Line entryLine() {
         if (lineId == 0) {
@@ -690,7 +710,8 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             setStatus(Component.translatable("create_modular_assembly.start.no_inventory").withStyle(ChatFormatting.RED));
             return;
         }
-        String firstStep = resolver().stepAddress(StationRouter.pick(recipe.getSequence().getFirst(), startChoices));
+        String firstStep = resolver().stepAddress(StationRouter.pick(recipe.getSequence().getFirst(), startChoices),
+            startRecipe, 0);
         Ingredient base = recipe.getIngredient();
         int total = 0;
         int firstSlot = -1;

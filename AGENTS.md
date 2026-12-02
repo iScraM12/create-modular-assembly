@@ -182,11 +182,21 @@ Kept out of the next version on purpose: Marc wants fewer features per release s
 
 ## Plan for the next version (Marc, 2026-12-02, after the 0.11.0 release)
 
-- **Planned** (details to be clarified with Marc before building, one feature at a time with a test round each, on `next`):
-  - **Nicer tag names:** steps whose ingredient is a tag are named after the tag path with `/` replaced by `_` (`#c:nuggets/iron` -> `deploy/nuggets_iron`). Make them read like item names (for example `deploy/iron_nugget`). Changing names changes station addresses in existing worlds, so this needs a migration or an option.
+- **Decided 2026-12-02 (evening):** tag names stay as they are (Marc chose "keep", so no migration either); order per-recipe keys, then KubeJS; per-recipe keys get a Recipes tab in the book.
+- **Planned** (one feature at a time with a test round each, on `next`):
+  - ~~Nicer tag names~~: dropped by Marc 2026-12-02.
   - **Per-recipe keys in the Address Book:** rename one step of one recipe (`create:precision_mechanism#2`) instead of every step with that address, so two recipes sharing a step can go to different stations.
   - **KubeJS binding for the route event:** let KubeJS scripts read and change a package's address (`api/AssemblyRouteEvent`), as an optional integration.
 - **Not planned:** the Postbox convenience (a Postbox on an Assembly Packager that names itself and passes packages both ways). Marc does not need it; it is GitHub issue #1 (label enhancement) and will be picked up when someone asks for it.
+
+### Per-recipe addresses (0.12.0; Marc, 2026-12-02: a Recipes tab in the book)
+
+- **Key:** `address/RecipeKeys`: `<recipe id>#<step position from 1>` (`create:sequenced_assembly/precision_mechanism#1`); the position is in the recipe's sequence, so it covers every loop. Automatic addresses never contain `#`.
+- **Book:** `BookTable.recipeRenames` (codec field `recipe_renames`, optional; cleaned: valid key, non-empty address, at most 512). `AddressResolver.stepAddress(key, recipe, index)` (default: the plain step address); `BookResolver` returns the recipe's own address first, so it wins over lines and renames. `fromAutomatic(key)` returns the key's address for stations that store a key.
+- **Routing:** `StationRouter.stepAddress`/`doesHere` take the recipe and position (`AssemblyStep.recipeId()`/`indexInLoop()`, or the recipe's last step for the output fallback, `ProgressRepair` by `Placed`); the start station's first step too. Every station resolves with its own book, so all stations of a factory should share the book (as with renames).
+- **Stations:** `stationAddress` may hold a key. `effectiveStation()` gives the book's address, or the step's normal address if the book has no entry (any more). Clicking with an item cycles the plain candidates, then the book's keys whose step the item stands for (`StationAssignment.recipeKeys`); the station screen lists the book's keys as extra step entries (tooltip "<step>, for <recipe> only").
+- **Book screen:** third tab "Recipes" (search box, one row per recipe with its result's icon, the number of own addresses in brackets); a recipe's page has one box per sequence step (label "N. <automatic step>", hint = its address without the per-recipe entry). `/modularassembly book <id> recipe|unrecipe <key> [address]`.
+- Smoke test `tools/smoke/m11-recipe.txt`; m6-book and m6-choice unchanged. Checked in the dev client: Recipes tab, a recipe's page, the station screen entry. Visual tip: clicking with `click.py` while the mouse is grabbed turns the camera (it moves the pointer first); press a button without moving it (XTestFakeButtonEvent only) after a teleport. An empty-hand click on a packager holding a package takes the package.
 
 ## Milestones
 

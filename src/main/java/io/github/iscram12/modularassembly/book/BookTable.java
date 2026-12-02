@@ -31,9 +31,12 @@ import net.minecraft.network.codec.StreamCodec;
  *                the station
  * @param lines   assembly lines: each takes the packages of several steps (all sent to the line's name) to one entry
  *                packager, which puts them on a belt; they win over renames
+ * @param recipeRenames addresses for single steps of single recipes, keyed by {@code recipe#step}
+ *                ({@link io.github.iscram12.modularassembly.address.RecipeKeys}); they win over lines and renames
  */
 public record BookTable(String name, String prefix, String suffix, Map<String, String> renames,
-                        Map<String, String> words, String output, String scrap, String unknown, List<Line> lines) {
+                        Map<String, String> words, String output, String scrap, String unknown, List<Line> lines,
+                        Map<String, String> recipeRenames) {
     public static final int MAX_NAME = 32;
     public static final int MAX_AFFIX = 24;
     /** Create's address fields hold 25 characters. */
@@ -83,7 +86,9 @@ public record BookTable(String name, String prefix, String suffix, Map<String, S
         Codec.STRING.optionalFieldOf("output", "").forGetter(BookTable::output),
         Codec.STRING.optionalFieldOf("scrap", "").forGetter(BookTable::scrap),
         Codec.STRING.optionalFieldOf("unknown", "").forGetter(BookTable::unknown),
-        Line.CODEC.listOf().optionalFieldOf("lines", List.of()).forGetter(BookTable::lines)
+        Line.CODEC.listOf().optionalFieldOf("lines", List.of()).forGetter(BookTable::lines),
+        Codec.unboundedMap(Codec.STRING, Codec.STRING).optionalFieldOf("recipe_renames", Map.of())
+            .forGetter(BookTable::recipeRenames)
     ).apply(instance, BookTable::new));
 
     /** Sent as NBT, which also caps the size of what a client can send. */
@@ -93,10 +98,11 @@ public record BookTable(String name, String prefix, String suffix, Map<String, S
         renames = Map.copyOf(renames);
         words = Map.copyOf(words);
         lines = List.copyOf(lines);
+        recipeRenames = Map.copyOf(recipeRenames);
     }
 
     public static BookTable named(String name) {
-        return new BookTable(name, "", "", Map.of(), Map.of(), "", "", "", List.of());
+        return new BookTable(name, "", "", Map.of(), Map.of(), "", "", "", List.of(), Map.of());
     }
 
     /** The line with this id, or null. */
@@ -141,8 +147,25 @@ public record BookTable(String name, String prefix, String suffix, Map<String, S
         return id;
     }
 
+    public BookTable withRecipeRenames(Map<String, String> newRecipeRenames) {
+        return new BookTable(name, prefix, suffix, renames, words, output, scrap, unknown, lines, newRecipeRenames);
+    }
+
+    /** Per-recipe addresses with a valid key and a non-empty address, at most {@value #MAX_RENAMES}. */
+    private static Map<String, String> cleanRecipeRenames(Map<String, String> recipeRenames) {
+        Map<String, String> cleaned = new java.util.TreeMap<>();
+        for (Map.Entry<String, String> entry : recipeRenames.entrySet()) {
+            String address = clean(entry.getValue(), MAX_ADDRESS);
+            if (io.github.iscram12.modularassembly.address.RecipeKeys.parse(entry.getKey()).isPresent()
+                && !address.isEmpty() && cleaned.size() < MAX_RENAMES) {
+                cleaned.put(entry.getKey(), address);
+            }
+        }
+        return cleaned;
+    }
+
     public BookTable withLines(List<Line> newLines) {
-        return new BookTable(name, prefix, suffix, renames, words, output, scrap, unknown, newLines);
+        return new BookTable(name, prefix, suffix, renames, words, output, scrap, unknown, newLines, recipeRenames);
     }
 
     /** The same table with this line replaced (by id), or added. */
@@ -164,35 +187,35 @@ public record BookTable(String name, String prefix, String suffix, Map<String, S
     }
 
     public BookTable withName(String newName) {
-        return new BookTable(newName, prefix, suffix, renames, words, output, scrap, unknown, lines);
+        return new BookTable(newName, prefix, suffix, renames, words, output, scrap, unknown, lines, recipeRenames);
     }
 
     public BookTable withPrefix(String newPrefix) {
-        return new BookTable(name, newPrefix, suffix, renames, words, output, scrap, unknown, lines);
+        return new BookTable(name, newPrefix, suffix, renames, words, output, scrap, unknown, lines, recipeRenames);
     }
 
     public BookTable withSuffix(String newSuffix) {
-        return new BookTable(name, prefix, newSuffix, renames, words, output, scrap, unknown, lines);
+        return new BookTable(name, prefix, newSuffix, renames, words, output, scrap, unknown, lines, recipeRenames);
     }
 
     public BookTable withRenames(Map<String, String> newRenames) {
-        return new BookTable(name, prefix, suffix, newRenames, words, output, scrap, unknown, lines);
+        return new BookTable(name, prefix, suffix, newRenames, words, output, scrap, unknown, lines, recipeRenames);
     }
 
     public BookTable withWords(Map<String, String> newWords) {
-        return new BookTable(name, prefix, suffix, renames, newWords, output, scrap, unknown, lines);
+        return new BookTable(name, prefix, suffix, renames, newWords, output, scrap, unknown, lines, recipeRenames);
     }
 
     public BookTable withOutput(String newOutput) {
-        return new BookTable(name, prefix, suffix, renames, words, newOutput, scrap, unknown, lines);
+        return new BookTable(name, prefix, suffix, renames, words, newOutput, scrap, unknown, lines, recipeRenames);
     }
 
     public BookTable withScrap(String newScrap) {
-        return new BookTable(name, prefix, suffix, renames, words, output, newScrap, unknown, lines);
+        return new BookTable(name, prefix, suffix, renames, words, output, newScrap, unknown, lines, recipeRenames);
     }
 
     public BookTable withUnknown(String newUnknown) {
-        return new BookTable(name, prefix, suffix, renames, words, output, scrap, newUnknown, lines);
+        return new BookTable(name, prefix, suffix, renames, words, output, scrap, newUnknown, lines, recipeRenames);
     }
 
     /** The same table with player text cleaned: trimmed, no wildcard characters, within Create's limits. */
@@ -201,7 +224,8 @@ public record BookTable(String name, String prefix, String suffix, Map<String, S
         return new BookTable(cleanName.isEmpty() ? DEFAULT_NAME : cleanName, clean(prefix, MAX_AFFIX),
             clean(suffix, MAX_AFFIX), AddressText.cleanRenames(renames, MAX_ADDRESS, MAX_RENAMES),
             AddressText.cleanRenames(words, MAX_WORD, MAX_WORDS), AddressText.cleanPattern(output, MAX_PATTERN),
-            AddressText.cleanPattern(scrap, MAX_PATTERN), clean(unknown, MAX_ADDRESS), cleanLines(lines));
+            AddressText.cleanPattern(scrap, MAX_PATTERN), clean(unknown, MAX_ADDRESS), cleanLines(lines),
+            cleanRecipeRenames(recipeRenames));
     }
 
     /**

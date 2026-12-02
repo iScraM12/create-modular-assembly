@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0 (in development)
+
+- **Per-recipe addresses:** the Address Book's new Recipes tab gives one step of one recipe an address of its own; stations can serve it (click with the step's item, or pick it in the screen).
+
 ## 0.11.0 (beta)
 
 - **Catching items:** an Assembly Packager now takes items handed to it by a Mechanical Saw or the end of a belt, and sends them on by their progress.
