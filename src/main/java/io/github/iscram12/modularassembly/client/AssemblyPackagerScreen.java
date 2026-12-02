@@ -6,6 +6,7 @@ import com.simibubi.create.content.processing.sequenced.IAssemblyRecipe;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
 import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
 import com.simibubi.create.foundation.gui.AllIcons;
+import com.simibubi.create.content.logistics.box.PackageStyles;
 import com.simibubi.create.foundation.gui.widget.IconButton;
 import io.github.iscram12.modularassembly.ModularAssembly;
 import io.github.iscram12.modularassembly.address.AddressResolver;
@@ -15,6 +16,7 @@ import io.github.iscram12.modularassembly.naming.StepNamers;
 import io.github.iscram12.modularassembly.naming.StepTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import io.github.iscram12.modularassembly.network.ConfigurePackagerPayload;
+import io.github.iscram12.modularassembly.network.StepsForItemPayloads;
 import io.github.iscram12.modularassembly.station.AssemblyPackagerBlockEntity;
 import io.github.iscram12.modularassembly.step.StepReader;
 import java.util.ArrayList;
@@ -67,6 +69,8 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     private static final int GRID_Y = 8;
     private static final int TEXT_COLOR = 0x3D3C48;
     private static final int TOOLTIP_WIDTH = 220;
+    /** The width of the block drawn right of the window (scaled 4x, 6 pixels away). */
+    private static final int BLOCK_ICON_SPACE = 74;
 
     private static final ResourceLocation TEXTURE =
         ResourceLocation.fromNamespaceAndPath(ModularAssembly.MOD_ID, "textures/gui/assembly_packager.png");
@@ -86,11 +90,15 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     private final Sprite background = new Sprite(0, 24, 220, 82);
     private final Sprite itemButton = new Sprite(0, 112, 18, 18);
     private final Sprite itemButtonHovered = new Sprite(18, 112, 18, 18);
-    /** Where the ingredient choice buttons sit in the body: right of the grid, one under the other. */
+    /**
+     * Where the start station's settings sit in the body: right of the grid, one under the other. The batch size
+     * button comes first, then the ingredient choice button.
+     */
     private static final int CHOICE_X = 191;
     private static final int CHOICE_Y = 8;
-    private static final int MAX_CHOICE_GROUPS = 2;
+    private static final int MAX_CHOICE_GROUPS = 1;
     private final ItemStack blockIcon;
+    private final ItemStack packageIcon = PackageStyles.getDefaultBox();
 
     private final List<Entry> recipes = new ArrayList<>();
     private final List<Entry> steps = new ArrayList<>();
@@ -99,11 +107,16 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     private ResourceLocation start;
     /** The ingredient choices for the start recipe (Track: {@code nuggets_zinc}), sent with every base item. */
     private List<String> chosen;
+    /** How many base items a start station sends per package. */
+    private int batchSize;
     private boolean startMode;
     private int scrollRow;
 
     private IconButton stationButton;
     private IconButton startButton;
+    /** A short message in place of the status line, after an item was dropped from JEI; shown until this time. */
+    private Component notice = Component.empty();
+    private long noticeUntil;
 
     public AssemblyPackagerScreen(AssemblyPackagerBlockEntity be) {
         super(Component.translatable("create_modular_assembly.screen.title"));
@@ -112,6 +125,7 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         this.station = be.getStationAddress();
         this.start = be.getStartRecipe();
         this.chosen = new ArrayList<>(be.getStartChoices());
+        this.batchSize = be.getBatchSize();
         this.startMode = start != null;
     }
 
@@ -290,6 +304,13 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if ((button == 0 || button == 1) && onBatchButton(mouseX, mouseY)) {
+            // Left click for more, right click for fewer, wrapping around.
+            batchSize = button == 0 ? batchSize % AssemblyPackagerBlockEntity.MAX_BATCH + 1
+                : (batchSize + AssemblyPackagerBlockEntity.MAX_BATCH - 2) % AssemblyPackagerBlockEntity.MAX_BATCH + 1;
+            minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+            return true;
+        }
         int group = button == 0 ? choiceGroupAt(mouseX, mouseY) : -1;
         if (group >= 0) {
             cycleChoice(choiceGroups().get(group));
@@ -307,6 +328,10 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (scrollY != 0 && onBatchButton(mouseX, mouseY)) {
+            batchSize = Math.max(1, Math.min(AssemblyPackagerBlockEntity.MAX_BATCH, batchSize + (int) Math.signum(scrollY)));
+            return true;
+        }
         if (maxScroll() > 0 && scrollY != 0) {
             scrollRow = Math.max(0, Math.min(maxScroll(), scrollRow - (int) Math.signum(scrollY)));
             return true;
@@ -351,11 +376,19 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
             graphics.drawString(font, page, x + GRID_X + COLUMNS * SLOT - font.width(page), y + GRID_Y + ROWS * SLOT + 2,
                 0xFFFFFF, false);
         }
+        boolean batchHovered = onBatchButton(mouseX, mouseY);
+        if (startMode) {
+            int buttonX = x + CHOICE_X;
+            int buttonY = y + CHOICE_Y;
+            (batchHovered ? itemButtonHovered : itemButton).render(graphics, buttonX, buttonY);
+            graphics.renderItem(packageIcon, buttonX + 1, buttonY + 1);
+            graphics.renderItemDecorations(font, packageIcon, buttonX + 1, buttonY + 1, String.valueOf(batchSize));
+        }
         List<List<StepNameTable.Entry>> groups = choiceGroups();
         int hoveredGroup = choiceGroupAt(mouseX, mouseY);
         for (int i = 0; i < groups.size(); i++) {
             int buttonX = x + CHOICE_X;
-            int buttonY = y + CHOICE_Y + i * (SLOT + 2);
+            int buttonY = y + CHOICE_Y + (i + 1) * (SLOT + 2);
             (i == hoveredGroup ? itemButtonHovered : itemButton).render(graphics, buttonX, buttonY);
             graphics.renderItem(choiceIcon(chosenIn(groups.get(i))), buttonX + 1, buttonY + 1);
         }
@@ -363,7 +396,8 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         // The status line: what the packager is doing now, as the server last reported it.
         int textLeft = x + 48;
         int textWidth = background.getWidth() - 33 - 4 - 48;
-        String status = be.getStatus().getString();
+        Component statusLine = System.currentTimeMillis() < noticeUntil ? notice : be.getStatus();
+        String status = statusLine.getString();
         FormattedText trimmed = font.substrByWidth(FormattedText.of(status), textWidth);
         graphics.drawString(font, Language.getInstance().getVisualOrder(trimmed), textLeft,
             y + background.getHeight() - 18, TEXT_COLOR, false);
@@ -371,7 +405,13 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         GuiGameElement.of(blockIcon).<GuiGameElement.GuiRenderBuilder>at(x + background.getWidth() + 6,
             y + background.getHeight() - 56, -200).scale(4).render(graphics);
 
-        if (hoveredGroup >= 0) {
+        if (batchHovered) {
+            List<Component> tooltip = new ArrayList<>();
+            tooltip.add(Component.translatable("create_modular_assembly.screen.batch", batchSize)
+                .withStyle(Style.EMPTY.withColor(AbstractSimiWidget.HEADER_RGB.getRGB())));
+            tooltip.add(hint("create_modular_assembly.screen.batch_hint"));
+            renderWrapped(graphics, tooltip, mouseX, mouseY);
+        } else if (hoveredGroup >= 0) {
             List<StepNameTable.Entry> group = groups.get(hoveredGroup);
             List<Component> tooltip = new ArrayList<>();
             tooltip.add(Component.translatable("create_modular_assembly.screen.choice",
@@ -387,7 +427,7 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
             renderWrapped(graphics, tooltip, mouseX, mouseY);
         } else if (mouseX >= textLeft && mouseX < textLeft + textWidth && mouseY >= y + background.getHeight() - 22
             && mouseY < y + background.getHeight() - 6 && font.width(status) > textWidth) {
-            renderWrapped(graphics, List.of(be.getStatus()), mouseX, mouseY);
+            renderWrapped(graphics, List.of(statusLine), mouseX, mouseY);
         }
     }
 
@@ -404,6 +444,98 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
             return Component.translatable("create_modular_assembly.role.station", be.resolver().fromAutomatic(station));
         }
         return title;
+    }
+
+    // Recipe viewers (JEI)
+
+    /** The window on screen, so a recipe viewer can place its item list beside it. */
+    public int left() {
+        return guiLeft;
+    }
+
+    public int top() {
+        return guiTop;
+    }
+
+    /** Includes the block drawn right of the window, so a recipe viewer's item list does not cover it. */
+    public int windowWidth() {
+        return windowWidth + BLOCK_ICON_SPACE;
+    }
+
+    public int windowHeight() {
+        return windowHeight;
+    }
+
+    /** Whether the screen picks a station's step (not a start recipe); only then does it take dropped items. */
+    public boolean picksStep() {
+        return !startMode;
+    }
+
+    /**
+     * The item drawn under the mouse (a grid entry or a choice button) and its area as x, y, width, height, so a
+     * recipe viewer can show its recipes and uses; null when there is none.
+     */
+    @Nullable
+    public ShownItem itemAt(double mouseX, double mouseY) {
+        int y = guiTop + header.getHeight();
+        Entry entry = entryAt(mouseX, mouseY);
+        if (entry != null) {
+            int column = (int) ((mouseX - guiLeft - GRID_X) / SLOT);
+            int row = (int) ((mouseY - y - GRID_Y) / SLOT);
+            return new ShownItem(entry.icon(), guiLeft + GRID_X + column * SLOT + 1, y + GRID_Y + row * SLOT + 1);
+        }
+        int group = choiceGroupAt(mouseX, mouseY);
+        if (group >= 0) {
+            return new ShownItem(choiceIcon(chosenIn(choiceGroups().get(group))), guiLeft + CHOICE_X + 1,
+                y + CHOICE_Y + (group + 1) * (SLOT + 2) + 1);
+        }
+        return null;
+    }
+
+    /** An item drawn on the screen, 16 by 16 pixels at x, y. */
+    public record ShownItem(ItemStack stack, int x, int y) {
+    }
+
+    /** An item dropped from a recipe viewer: the server says which steps it stands for ({@link #onStepsForItem}). */
+    public void dropItem(ItemStack stack) {
+        if (!stack.isEmpty()) {
+            PacketDistributor.sendToServer(new StepsForItemPayloads.Request(stack.copyWithCount(1)));
+        }
+    }
+
+    /**
+     * Picks the step for a dropped item, as clicking the packager with it does: the first step it stands for, or the
+     * next one when the station already has one of them.
+     */
+    public void onStepsForItem(ItemStack item, List<String> addresses) {
+        if (addresses.isEmpty()) {
+            showNotice(Component.translatable("create_modular_assembly.station.no_step", item.getHoverName())
+                .withStyle(ChatFormatting.RED));
+            return;
+        }
+        int index = (addresses.indexOf(station) + 1) % addresses.size();
+        station = addresses.get(index);
+        start = null;
+        setMode(false);
+        int position = -1;
+        for (int i = 0; i < steps.size(); i++) {
+            if (steps.get(i).key().equals(station)) {
+                position = i;
+            }
+        }
+        if (position >= 0) {
+            scrollRow = Math.max(0, Math.min(maxScroll(), position / COLUMNS));
+        }
+        String shown = be.resolver().fromAutomatic(station);
+        showNotice(addresses.size() > 1
+            ? Component.translatable("create_modular_assembly.screen.dropped_choice", shown, index + 1, addresses.size())
+            : Component.translatable("create_modular_assembly.screen.dropped", shown));
+        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+    }
+
+    private void showNotice(Component text) {
+        notice = text;
+        noticeUntil = System.currentTimeMillis() + 3000;
     }
 
     // Ingredient choices of the start recipe
@@ -427,9 +559,17 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         return groups.values().stream().limit(MAX_CHOICE_GROUPS).toList();
     }
 
-    private int choiceGroupAt(double mouseX, double mouseY) {
+    /** The batch size button: the first place right of the grid, in start mode. */
+    private boolean onBatchButton(double mouseX, double mouseY) {
         int left = guiLeft + CHOICE_X;
         int top = guiTop + header.getHeight() + CHOICE_Y;
+        return startMode && mouseX >= left && mouseX < left + SLOT && mouseY >= top && mouseY < top + SLOT;
+    }
+
+    private int choiceGroupAt(double mouseX, double mouseY) {
+        int left = guiLeft + CHOICE_X;
+        // The choice buttons start below the batch size button.
+        int top = guiTop + header.getHeight() + CHOICE_Y + SLOT + 2;
         if (mouseX < left || mouseX >= left + SLOT || mouseY < top) {
             return -1;
         }
@@ -469,9 +609,9 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     @Override
     public void removed() {
         if (!Objects.equals(station, be.getStationAddress()) || !Objects.equals(start, be.getStartRecipe())
-            || !chosen.equals(be.getStartChoices())) {
+            || !chosen.equals(be.getStartChoices()) || batchSize != be.getBatchSize()) {
             PacketDistributor.sendToServer(new ConfigurePackagerPayload(be.getBlockPos(), start != null ? "" : station,
-                Optional.ofNullable(start), List.copyOf(chosen)));
+                Optional.ofNullable(start), List.copyOf(chosen), batchSize));
         }
         super.removed();
     }

@@ -5,6 +5,7 @@ package io.github.iscram12.modularassembly.station;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllDataComponents;
 import com.simibubi.create.api.equipment.goggles.IHaveGoggleInformation;
+import com.simibubi.create.compat.computercraft.events.PackageEvent;
 import com.simibubi.create.content.kinetics.saw.SawBlockEntity;
 import com.simibubi.create.content.logistics.box.PackageItem;
 import com.simibubi.create.content.logistics.depot.DepotBlockEntity;
@@ -15,6 +16,7 @@ import com.simibubi.create.content.logistics.packager.PackagerItemHandler;
 import com.simibubi.create.content.logistics.packager.PackagingRequest;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyRecipe;
 import com.simibubi.create.content.processing.sequenced.SequencedRecipe;
+import com.simibubi.create.foundation.item.ItemHelper;
 import io.github.iscram12.modularassembly.ModularAssembly;
 import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.address.Addresses;
@@ -30,6 +32,7 @@ import io.github.iscram12.modularassembly.station.StationRouter.Action;
 import io.github.iscram12.modularassembly.station.StationRouter.Role;
 import io.github.iscram12.modularassembly.station.StationRouter.Route;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,6 +50,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.Containers;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeManager;
@@ -59,14 +63,16 @@ import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
 import net.neoforged.neoforge.items.ItemStackHandler;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * A Create Packager that works one station of a split assembly line. It unpacks a package only into an empty Depot,
- * leaves the item there while the station's machine still has work on it, and then packs it alone, addressed to the
- * station of its next step, or to the output or scrap address once the recipe is done. Packing, unpacking and the
- * hand-off to a Frogport on top stay Create's own code.
+ * A Create Packager that works one station of a split assembly line. It takes a package only while the station is
+ * empty and keeps its items (a batch of up to {@value #MAX_BATCH}) in its own queue, puts them on the Depot one at a
+ * time, leaves each there while the station's machine still has work on it, and collects the finished ones. Once the
+ * whole batch is through, it packs them together, addressed to the station of their next step, or to the output or
+ * scrap address once the recipe is done. Packing and the hand-off to a Frogport on top stay Create's own code.
  * <p>
  * Three roles, chosen by setting and layout: a <b>station</b> (a step address is set), a <b>start station</b> (a
  * recipe is chosen; it sends base items from a chest or vault to the recipe's first step), and the <b>exit of a
@@ -76,6 +82,28 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     private static final int ROUTE_INTERVAL = 4;
     private static final int FROGPORT_CHECK_INTERVAL = 20;
     private static final String INDENT = "    ";
+    /**
+     * The most items a start station sends in one package. A package has nine slots and incomplete assembly items do
+     * not stack, so nine is also the most a batch can hold after its first step.
+     */
+    public static final int MAX_BATCH = PackageItem.SLOTS;
+    /** How long a start station waits for its storage to fill a batch before it sends the items it has. */
+    private static final int PARTIAL_BATCH_WAIT = 100;
+    /** How long a Saw exit waits, with the Saw empty, for the rest of a batch before it sends what came out. */
+    private static final int EXIT_TIMEOUT = 100;
+    private static final int MAX_EXPECTED = 16;
+
+    /**
+     * A finished item waiting to leave with the rest of its batch.
+     *
+     * @param ready true once its batch is complete, so it may be packed
+     */
+    private record Outgoing(ItemStack item, String address, List<String> choices, boolean ready) {
+    }
+
+    /** On a Saw exit: a batch the feeding packager put into the Saw, and how many of its items are still to come. */
+    private record Expected(int remaining, List<String> choices) {
+    }
 
     /**
      * The automatic address of the step this station serves; empty until a player assigns it. The address the station
@@ -106,6 +134,24 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     /** What the packager is doing, worked out on the server and sent to clients for the screen and the goggles. */
     private Component status = Component.empty();
     private String statusJson = "";
+    /** The items of the package being worked through, waiting for their turn at the machine. */
+    private final ItemStackHandler queue = new ItemStackHandler(PackageItem.SLOTS) {
+        @Override
+        protected void onContentsChanged(int slot) {
+            setChanged();
+        }
+    };
+    /** Finished items waiting for the rest of their batch, then packed by address. */
+    private final List<Outgoing> outgoing = new ArrayList<>();
+    /** On a Saw exit: the batches put into the Saw, oldest first. */
+    private final List<Expected> expected = new ArrayList<>();
+    /** On a start station: how many base items go into one package. */
+    private int batchSize = 1;
+    private int lastStock = -1;
+    private long stockChanged;
+    private long lastArrival;
+    /** True while the machine does not take the next item from the queue. */
+    private boolean feedRefused;
 
     public AssemblyPackagerBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -164,6 +210,11 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         return lastSentAddress;
     }
 
+    /** On a start station: how many base items go into one package. */
+    public int getBatchSize() {
+        return batchSize;
+    }
+
     /**
      * Whether the station is set up and nothing holds it back: its status line is a plain grey one, not a warning
      * (not set, paused, out of base items, blocked, a setup problem). Lights the lens in the hatch; works on both sides,
@@ -184,17 +235,20 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (address.equals(stationAddress) && startRecipe == null) {
             return;
         }
-        configure(address, null, List.of());
+        configure(address, null, List.of(), batchSize);
     }
 
     /**
      * Applies what the player chose in the screen: a start recipe makes this a start station (and drops the step
      * address), otherwise it is a station for the given step, or unset when the step is empty.
      */
-    public void configure(String station, @Nullable ResourceLocation start, List<String> newStartChoices) {
+    public void configure(String station, @Nullable ResourceLocation start, List<String> newStartChoices,
+                          int newBatchSize) {
         String previousStation = effectiveStation();
         startRecipe = start;
         startChoices = start != null ? List.copyOf(newStartChoices) : List.of();
+        batchSize = Math.max(1, Math.min(MAX_BATCH, newBatchSize));
+        lastStock = -1;
         stationAddress = start != null ? "" : station;
         lastIgnored = ItemStack.EMPTY;
         if (start != null) {
@@ -365,8 +419,9 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     }
 
     /**
-     * Sends one base item at a time to the recipe's first step, about one a second, while there are base items in the
-     * storage behind it. A redstone signal pauses it.
+     * Sends base items to the recipe's first step, a batch of {@link #batchSize} per package, about one package a
+     * second, while there are base items in the storage behind it. When fewer are there than a batch, it waits until
+     * the storage stops filling up for a moment and then sends what it has. A redstone signal pauses it.
      */
     private void start(boolean idle) {
         SequencedAssemblyRecipe recipe = startRecipeValue(level);
@@ -392,6 +447,14 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                 }
             }
         }
+        long now = level.getGameTime();
+        if (total != lastStock) {
+            lastStock = total;
+            stockChanged = now;
+        }
+        int amount = Math.min(batchSize, total);
+        // A batch that is not full yet waits while the storage still fills up.
+        boolean filling = amount > 0 && amount < batchSize && now - stockChanged < PARTIAL_BATCH_WAIT;
         boolean paused = getBlockState().getValue(PackagerBlock.POWERED);
         if (paused) {
             setStatus(Component.translatable("create_modular_assembly.start.paused").withStyle(ChatFormatting.GOLD));
@@ -399,22 +462,66 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             setStatus(Component.translatable("create_modular_assembly.start.out_of", baseName(base))
                 .withStyle(ChatFormatting.GOLD));
         } else {
-            setStatus(Component.translatable("create_modular_assembly.start.sending", total,
-                inventory.getStackInSlot(firstSlot).getHoverName(), firstStep).withStyle(ChatFormatting.GRAY));
+            Component name = inventory.getStackInSlot(firstSlot).getHoverName();
+            setStatus((filling ? Component.translatable("create_modular_assembly.start.filling", total, batchSize, name)
+                : batchSize > 1 ? Component.translatable("create_modular_assembly.start.sending_batch", total, name,
+                batchSize, firstStep)
+                : Component.translatable("create_modular_assembly.start.sending", total, name, firstStep))
+                .withStyle(ChatFormatting.GRAY));
         }
-        if (!idle || paused || firstSlot < 0) {
+        if (!idle || paused || amount == 0 || filling) {
             return;
         }
-        ItemStack item = inventory.extractItem(firstSlot, 1, true);
-        if (item.isEmpty()) {
+        List<ItemStack> items = takeBase(inventory, base, amount, true);
+        if (items.isEmpty()) {
             return;
         }
-        String address = finalAddress(item, AssemblyRouteEvent.Kind.START, firstStep);
+        String address = finalAddress(items.getFirst().copyWithCount(amount), AssemblyRouteEvent.Kind.START, firstStep);
         if (address == null) {
             return;
         }
-        item = inventory.extractItem(firstSlot, 1, false);
-        send(item, address, startChoices, "Start " + startRecipe);
+        items = takeBase(inventory, base, amount, false);
+        lastStock = total - count(items);
+        stockChanged = now;
+        send(items, address, startChoices, "Start " + startRecipe);
+    }
+
+    /** Takes up to {@code amount} base items from the storage, merged into as few stacks as they go. */
+    private static List<ItemStack> takeBase(IItemHandler inventory, Ingredient base, int amount, boolean simulate) {
+        List<ItemStack> taken = new ArrayList<>();
+        int left = amount;
+        for (int slot = 0; slot < inventory.getSlots() && left > 0; slot++) {
+            ItemStack stack = inventory.getStackInSlot(slot);
+            if (stack.isEmpty() || !base.test(stack)) {
+                continue;
+            }
+            ItemStack item = inventory.extractItem(slot, Math.min(left, stack.getCount()), simulate);
+            if (!item.isEmpty()) {
+                left -= item.getCount();
+                merge(taken, item);
+            }
+        }
+        return taken;
+    }
+
+    /** Adds a stack to a list, topping up an equal stack first. */
+    private static void merge(List<ItemStack> stacks, ItemStack item) {
+        ItemStack rest = item.copy();
+        for (ItemStack stack : stacks) {
+            if (!rest.isEmpty() && ItemStack.isSameItemSameComponents(stack, rest)
+                && stack.getCount() < stack.getMaxStackSize()) {
+                int moved = Math.min(rest.getCount(), stack.getMaxStackSize() - stack.getCount());
+                stack.grow(moved);
+                rest.shrink(moved);
+            }
+        }
+        if (!rest.isEmpty()) {
+            stacks.add(rest);
+        }
+    }
+
+    private static int count(List<ItemStack> stacks) {
+        return stacks.stream().mapToInt(ItemStack::getCount).sum();
     }
 
     private static Component baseName(Ingredient base) {
@@ -425,15 +532,28 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
 
     // Stations
 
+    /**
+     * One look at the station: finished items move from the Depot to the outgoing list, the next item of the batch goes
+     * onto the Depot, and a complete batch is packed, one package per address, when the packager is free.
+     */
     private void route(boolean mayPack, @Nullable SawBlockEntity saw) {
         IItemHandler inventory = targetInventory.getInventory();
         if (inventory == null || inventory instanceof PackagerItemHandler) {
             return;
         }
         RecipeManager recipes = level.getRecipeManager();
-        Role role = role(recipes, saw != null);
-        String label = label(saw != null);
-        boolean empty = true;
+        boolean exit = saw != null;
+        if (exit) {
+            // A Saw exit never sees the package; the packager feeding the Saw told it the batch's choices.
+            List<String> batchChoices = expected.isEmpty() ? List.of() : expected.getFirst().choices();
+            if (!batchChoices.equals(choices)) {
+                choices = batchChoices;
+                setChanged();
+            }
+        }
+        Role role = role(recipes, exit);
+        String label = label(exit);
+        boolean sawEmpty = true;
         if (saw != null) {
             // The item in the Saw is the next one to land here; its recipe tells its finished product from scrap.
             IItemHandler sawInventory = level.getCapability(Capabilities.ItemHandler.BLOCK, saw.getBlockPos(), Direction.UP);
@@ -441,7 +561,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                 for (int slot = 0; slot < sawInventory.getSlots(); slot++) {
                     ItemStack stack = sawInventory.getStackInSlot(slot);
                     if (!stack.isEmpty()) {
-                        empty = false;
+                        sawEmpty = false;
                         noteRecipe(StationRouter.recipeOnArrival(recipes, role, stack));
                     }
                 }
@@ -452,7 +572,6 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             if (stack.isEmpty()) {
                 continue;
             }
-            empty = false;
             stack = repairProgress(inventory, slot, stack, role, label);
             if (stack.isEmpty()) {
                 continue;
@@ -468,10 +587,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                 }
                 continue;
             }
-            if (!mayPack || route.action() != Action.SEND || route.address() == null) {
+            if (route.action() != Action.SEND || route.address() == null) {
                 continue;
             }
-            ItemStack item = inventory.extractItem(slot, 1, true);
+            ItemStack item = inventory.extractItem(slot, stack.getCount(), true);
             if (item.isEmpty()) {
                 continue;
             }
@@ -480,17 +599,151 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             if (address == null) {
                 continue;
             }
-            item = inventory.extractItem(slot, 1, false);
-            send(item, address, choices, label);
-            return;
+            item = inventory.extractItem(slot, item.getCount(), false);
+            outgoing.add(new Outgoing(item, address, choices, false));
+            setChanged();
+            if (exit) {
+                arrived(item.getCount());
+            }
         }
-        if (mayPack && empty && (lastRecipe != null || !lastIgnored.isEmpty() || placed != null || !choices.isEmpty())) {
+        if (!exit) {
+            feed(inventory, recipes, role);
+        }
+        boolean holding = !isEmpty(inventory) || !isEmpty(queue);
+        if (exit) {
+            if (expected.isEmpty()) {
+                markReady();
+            } else if (sawEmpty && !holding && hasUnready() && level.getGameTime() - lastArrival > EXIT_TIMEOUT) {
+                // The rest of the batch is not coming (taken out by hand, or the Saw refused it): send what came.
+                if (MAConfig.LOG_ROUTES.get()) {
+                    ModularAssembly.LOGGER.info("{} at {}: {} item(s) of the batch did not come out of the Saw; "
+                        + "sending the rest", label, worldPosition.toShortString(), expected.getFirst().remaining());
+                }
+                expected.removeFirst();
+                markReady();
+            }
+        } else if (!holding) {
+            markReady();
+        }
+        if (mayPack) {
+            flush(label);
+        }
+        if (mayPack && !holding && outgoing.isEmpty() && expected.isEmpty()
+            && (lastRecipe != null || !lastIgnored.isEmpty() || placed != null || !choices.isEmpty())) {
             lastRecipe = null;
             lastIgnored = ItemStack.EMPTY;
             placed = null;
             choices = List.of();
             setChanged();
         }
+    }
+
+    /** Puts the next queued item on the Depot (or into the Saw) once the one before it has left. */
+    private void feed(IItemHandler inventory, RecipeManager recipes, Role role) {
+        if (isEmpty(queue) || !isEmpty(inventory)) {
+            feedRefused = false;
+            return;
+        }
+        for (int slot = 0; slot < queue.getSlots(); slot++) {
+            ItemStack next = queue.extractItem(slot, 1, true);
+            if (next.isEmpty()) {
+                continue;
+            }
+            feedRefused = !ItemHandlerHelper.insertItem(inventory, next, true).isEmpty();
+            if (feedRefused) {
+                return;
+            }
+            next = queue.extractItem(slot, 1, false);
+            ItemHandlerHelper.insertItem(inventory, next, false);
+            // Noted now: a fast machine can finish the item before the station looks again.
+            noteRecipe(StationRouter.recipeOnArrival(recipes, role, next));
+            notePlaced(recipes, role, next);
+            return;
+        }
+    }
+
+    /** On a Saw exit: counts items of the expected batch as they come out; a complete batch may leave. */
+    private void arrived(int count) {
+        lastArrival = level.getGameTime();
+        if (expected.isEmpty()) {
+            return;
+        }
+        Expected head = expected.removeFirst();
+        if (head.remaining() > count) {
+            expected.addFirst(new Expected(head.remaining() - count, head.choices()));
+        } else {
+            markReady();
+        }
+        setChanged();
+    }
+
+    /**
+     * On a Saw exit: the packager feeding the Saw has taken a package of {@code count} items. They come out one by one
+     * and leave together, with the package's choices.
+     */
+    void expectBatch(int count, List<String> batchChoices) {
+        if (count <= 0) {
+            return;
+        }
+        if (expected.size() >= MAX_EXPECTED) {
+            expected.removeFirst();
+        }
+        expected.add(new Expected(count, List.copyOf(batchChoices)));
+        lastArrival = level.getGameTime();
+        setChanged();
+    }
+
+    /** The exit packager of the cutting station whose Saw this packager feeds, if there is one. */
+    @Nullable
+    private AssemblyPackagerBlockEntity sawExitPackager() {
+        if (!(level.getBlockEntity(targetPos()) instanceof SawBlockEntity saw)) {
+            return null;
+        }
+        BlockPos depot = sawExit(saw);
+        for (Direction side : Direction.values()) {
+            if (level.getBlockEntity(depot.relative(side)) instanceof AssemblyPackagerBlockEntity exit
+                && exit.targetPos().equals(depot) && exit.feedingSaw() == saw) {
+                return exit;
+            }
+        }
+        return null;
+    }
+
+    private boolean hasUnready() {
+        return outgoing.stream().anyMatch(entry -> !entry.ready());
+    }
+
+    private void markReady() {
+        if (!hasUnready()) {
+            return;
+        }
+        outgoing.replaceAll(entry -> new Outgoing(entry.item(), entry.address(), entry.choices(), true));
+        setChanged();
+    }
+
+    /** Packs the ready items for one address (and the same choices) into a package and sends it. */
+    private void flush(String label) {
+        Outgoing first = outgoing.stream().filter(Outgoing::ready).findFirst().orElse(null);
+        if (first == null) {
+            return;
+        }
+        List<ItemStack> items = new ArrayList<>();
+        for (Iterator<Outgoing> it = outgoing.iterator(); it.hasNext(); ) {
+            Outgoing entry = it.next();
+            if (!entry.ready() || !entry.address().equals(first.address()) || !entry.choices().equals(first.choices())) {
+                continue;
+            }
+            List<ItemStack> trial = new ArrayList<>(items.size() + 1);
+            items.forEach(stack -> trial.add(stack.copy()));
+            merge(trial, entry.item());
+            if (trial.size() > PackageItem.SLOTS) {
+                break;
+            }
+            items = trial;
+            it.remove();
+        }
+        setChanged();
+        send(items, first.address(), first.choices(), label);
     }
 
     /** Remembers an item left for the machine, with its recipe, as it is before the machine works on it. */
@@ -552,8 +805,11 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         }
     }
 
-    private void send(ItemStack item, String address, List<String> itemChoices, String label) {
-        ItemStack box = PackageItem.containing(List.of(item));
+    private void send(List<ItemStack> items, String address, List<String> itemChoices, String label) {
+        if (items.isEmpty()) {
+            return;
+        }
+        ItemStack box = PackageItem.containing(items);
         PackageItem.addAddress(box, address);
         if (!itemChoices.isEmpty()) {
             // The choices travel with the package, so the next stations pick the same alternatives.
@@ -566,8 +822,31 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         notifyUpdate();
         if (MAConfig.LOG_ROUTES.get()) {
             ModularAssembly.LOGGER.info("{} at {} sent {} to {}", label, worldPosition.toShortString(),
-                item.getHoverName().getString(), address);
+                describe(items).getString(), address);
         }
+    }
+
+    /** "Incomplete Precision Mechanism", or "3 x Incomplete Precision Mechanism", or several such, comma-separated. */
+    private static Component describe(List<ItemStack> items) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        Map<String, Component> names = new LinkedHashMap<>();
+        for (ItemStack stack : items) {
+            String key = stack.getHoverName().getString();
+            counts.merge(key, stack.getCount(), Integer::sum);
+            names.putIfAbsent(key, stack.getHoverName());
+        }
+        net.minecraft.network.chat.MutableComponent text = Component.empty();
+        boolean first = true;
+        for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+            if (!first) {
+                text.append(", ");
+            }
+            first = false;
+            text.append(entry.getValue() > 1
+                ? Component.translatable("create_modular_assembly.station.count", entry.getValue(), names.get(entry.getKey()))
+                : names.get(entry.getKey()));
+        }
+        return text;
     }
 
     private void noteIgnored(ItemStack stack, String label) {
@@ -582,41 +861,69 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     }
 
     /**
-     * Unpacks only into an empty inventory, so one item at a time sits at the machine. The exit of a cutting station
-     * and a start station never unpack: there is no machine behind them.
+     * Takes a package only while the station is empty: nothing at the machine, nothing queued, nothing waiting to
+     * leave. Its items go into the packager's queue and from there onto the Depot one at a time. The exit of a cutting
+     * station and a start station never take packages: there is no machine behind them. A packager feeding a Saw tells
+     * the exit behind the Saw how many items to expect.
      */
     @Override
     public boolean unwrapBox(ItemStack box, boolean simulate) {
-        if (startRecipe != null || feedingSaw() != null) {
+        if (startRecipe != null || animationTicks > 0 || level == null || feedingSaw() != null) {
             return false;
         }
         IItemHandler inventory = targetInventory.getInventory();
-        if (inventory != null && !isEmpty(inventory)) {
+        if (inventory == null || inventory instanceof PackagerItemHandler || !isEmpty(inventory) || !isEmpty(queue)
+            || !outgoing.isEmpty()) {
             return false;
         }
-        ItemStackHandler contents = PackageItem.getContents(box);
-        boolean unwrapped = super.unwrapBox(box, simulate);
-        if (unwrapped && !simulate) {
-            // Whatever arrives now starts a new round. Its recipe is noted right away: a fast machine can finish the
-            // item while the packager is still closing, and the finished product only tells output from scrap
-            // through this recipe.
-            lastRecipe = null;
-            lastIgnored = ItemStack.EMPTY;
-            placed = null;
-            choices = List.copyOf(box.getOrDefault(MADataComponents.CHOICES.get(), List.of()));
-            for (int slot = 0; slot < contents.getSlots() && lastRecipe == null; slot++) {
-                ItemStack stack = contents.getStackInSlot(slot);
-                if (!stack.isEmpty()) {
-                    lastRecipe = StationRouter.recipeOnArrival(level.getRecipeManager(),
-                        Role.station(effectiveStation(), resolver()).withChoices(choices), stack);
-                    if (lastRecipe != null) {
-                        placed = new ProgressRepair.Placed(lastRecipe, stack.copyWithCount(1));
-                    }
-                }
-            }
-            setChanged();
+        List<ItemStack> items = ItemHelper.getNonEmptyStacks(PackageItem.getContents(box));
+        if (items.isEmpty() || simulate) {
+            return true;
         }
-        return unwrapped;
+        for (ItemStack item : items) {
+            ItemStack left = ItemHandlerHelper.insertItem(queue, item.copy(), false);
+            if (!left.isEmpty()) {
+                // A package has as many slots as the queue, so this does not happen; never lose items if it does.
+                Block.popResource(level, worldPosition.above(), left);
+            }
+        }
+        // Whatever arrives now starts a new round. Its recipe is noted right away: a fast machine can finish the item
+        // while the packager is still closing, and the finished product only tells output from scrap through it.
+        lastRecipe = null;
+        lastIgnored = ItemStack.EMPTY;
+        placed = null;
+        feedRefused = false;
+        choices = List.copyOf(box.getOrDefault(MADataComponents.CHOICES.get(), List.of()));
+        Role role = Role.station(effectiveStation(), resolver()).withChoices(choices);
+        for (ItemStack item : items) {
+            lastRecipe = StationRouter.recipeOnArrival(level.getRecipeManager(), role, item);
+            if (lastRecipe != null) {
+                placed = new ProgressRepair.Placed(lastRecipe, item.copyWithCount(1));
+                break;
+            }
+        }
+        AssemblyPackagerBlockEntity exit = sawExitPackager();
+        if (exit != null) {
+            exit.expectBatch(count(items), choices);
+        }
+        // What Create's own unwrapBox does once the items are out: the inward animation and the computer event.
+        computerBehaviour.prepareComputerEvent(new PackageEvent(box, "package_received"));
+        previouslyUnwrapped = box;
+        animationInward = true;
+        animationTicks = CYCLE;
+        notifyUpdate();
+        return true;
+    }
+
+    @Override
+    public void destroy() {
+        super.destroy();
+        ItemHelper.dropContents(level, worldPosition, queue);
+        for (Outgoing entry : outgoing) {
+            Containers.dropItemStack(level, worldPosition.getX(), worldPosition.getY(), worldPosition.getZ(),
+                entry.item().copy());
+        }
+        outgoing.clear();
     }
 
     /** The Assembly Packager packs by itself, one item at a time; redstone and stock requests do nothing here. */
@@ -657,7 +964,27 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             return Component.translatable("create_modular_assembly.station.no_inventory").withStyle(ChatFormatting.RED);
         }
         Component hint = saw == null ? sawHint() : null;
-        return hint != null ? hint : stateText(inventory, role(level.getRecipeManager(), saw != null));
+        if (hint != null) {
+            return hint;
+        }
+        List<ItemStack> ready = outgoing.stream().filter(Outgoing::ready).map(Outgoing::item).toList();
+        if (!ready.isEmpty()) {
+            return Component.translatable("create_modular_assembly.station.sending", describe(ready),
+                outgoing.stream().filter(Outgoing::ready).findFirst().get().address()).withStyle(ChatFormatting.GRAY);
+        }
+        int queued = count(ItemHelper.getNonEmptyStacks(queue));
+        if (feedRefused && isEmpty(inventory)) {
+            ItemStack next = ItemHelper.getNonEmptyStacks(queue).stream().findFirst().orElse(ItemStack.EMPTY);
+            return Component.translatable("create_modular_assembly.station.refused", next.getHoverName())
+                .withStyle(ChatFormatting.RED);
+        }
+        if (saw != null && !expected.isEmpty() && isEmpty(inventory)) {
+            return Component.translatable("create_modular_assembly.station.saw_batch", expected.getFirst().remaining())
+                .withStyle(ChatFormatting.GRAY);
+        }
+        Component state = stateText(inventory, role(level.getRecipeManager(), saw != null));
+        return queued > 0 ? Component.translatable("create_modular_assembly.station.queued", state, queued)
+            .withStyle(state.getStyle()) : state;
     }
 
     /** For a packager feeding a Saw: what is wrong with the Saw's setup, if anything. */
@@ -748,6 +1075,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             tooltip.add(Component.literal(INDENT).append(Component.translatable(
                 "create_modular_assembly.goggles.choices", choice).withStyle(ChatFormatting.GRAY)));
         }
+        if (startRecipe != null) {
+            tooltip.add(Component.literal(INDENT).append(Component.translatable(
+                "create_modular_assembly.goggles.batch", batchSize).withStyle(ChatFormatting.GRAY)));
+        }
         if (!lastSentAddress.isEmpty()) {
             tooltip.add(Component.literal(INDENT).append(Component.translatable(
                 "create_modular_assembly.goggles.last_sent", lastSentAddress).withStyle(ChatFormatting.DARK_GRAY)));
@@ -772,8 +1103,26 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         lastSentAddress = tag.getString("LastSentAddress");
         lastRecipe = tag.contains("LastRecipe") ? ResourceLocation.tryParse(tag.getString("LastRecipe")) : null;
         startChoices = readStrings(tag.getList("StartChoices", Tag.TAG_STRING));
+        batchSize = tag.contains("BatchSize") ? Math.max(1, Math.min(MAX_BATCH, tag.getInt("BatchSize"))) : 1;
         if (!clientPacket) {
             choices = readStrings(tag.getList("Choices", Tag.TAG_STRING));
+            queue.deserializeNBT(registries, tag.getCompound("Queue"));
+            outgoing.clear();
+            ListTag outgoingTag = tag.getList("Outgoing", Tag.TAG_COMPOUND);
+            for (int i = 0; i < outgoingTag.size(); i++) {
+                CompoundTag entry = outgoingTag.getCompound(i);
+                ItemStack item = ItemStack.parseOptional(registries, entry.getCompound("Item"));
+                if (!item.isEmpty()) {
+                    outgoing.add(new Outgoing(item, entry.getString("Address"),
+                        readStrings(entry.getList("Choices", Tag.TAG_STRING)), entry.getBoolean("Ready")));
+                }
+            }
+            expected.clear();
+            ListTag expectedTag = tag.getList("Expected", Tag.TAG_COMPOUND);
+            for (int i = 0; i < expectedTag.size(); i++) {
+                CompoundTag entry = expectedTag.getCompound(i);
+                expected.add(new Expected(entry.getInt("Remaining"), readStrings(entry.getList("Choices", Tag.TAG_STRING))));
+            }
             placed = null;
             CompoundTag placedTag = tag.getCompound("Placed");
             ResourceLocation placedRecipe = ResourceLocation.tryParse(placedTag.getString("Recipe"));
@@ -807,8 +1156,40 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (!startChoices.isEmpty()) {
             tag.put("StartChoices", writeStrings(startChoices));
         }
+        if (batchSize != 1) {
+            tag.putInt("BatchSize", batchSize);
+        }
         if (!clientPacket && !choices.isEmpty()) {
             tag.put("Choices", writeStrings(choices));
+        }
+        if (!clientPacket) {
+            tag.put("Queue", queue.serializeNBT(registries));
+            ListTag outgoingTag = new ListTag();
+            for (Outgoing entry : outgoing) {
+                CompoundTag entryTag = new CompoundTag();
+                entryTag.put("Item", entry.item().save(registries));
+                entryTag.putString("Address", entry.address());
+                if (!entry.choices().isEmpty()) {
+                    entryTag.put("Choices", writeStrings(entry.choices()));
+                }
+                entryTag.putBoolean("Ready", entry.ready());
+                outgoingTag.add(entryTag);
+            }
+            if (!outgoingTag.isEmpty()) {
+                tag.put("Outgoing", outgoingTag);
+            }
+            ListTag expectedTag = new ListTag();
+            for (Expected entry : expected) {
+                CompoundTag entryTag = new CompoundTag();
+                entryTag.putInt("Remaining", entry.remaining());
+                if (!entry.choices().isEmpty()) {
+                    entryTag.put("Choices", writeStrings(entry.choices()));
+                }
+                expectedTag.add(entryTag);
+            }
+            if (!expectedTag.isEmpty()) {
+                tag.put("Expected", expectedTag);
+            }
         }
         if (!clientPacket && placed != null) {
             CompoundTag placedTag = new CompoundTag();

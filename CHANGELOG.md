@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 (beta)
+
+- **Batch mode:** a start station sends up to 9 base items per package (the package button in its screen). Every station works through the whole batch one item at a time and sends it on together, so far fewer packages travel. Finished items and scrap leave in separate packages.
+- **JEI:** drag an item from JEI onto a station's screen to pick its step; JEI's recipe (R) and uses (U) keys work on the screen's items.
+- **Ponder scenes:** setting up a station, a start station, and naming a factory with the Address Book. Both items also show up in Create's High Logistics Ponder tag.
+- Cutting stations keep batches together, and the packager behind the Mechanical Saw now keeps the iron/zinc choice of the items it sends on.
+
 ## 0.9.0 (beta) - first public release
 
 - **Assembly Packager** (Packager + Electron Tube): turns a Depot and one of Create's machines into a station for one sequenced assembly step and sends every item on to the station of its next step through Create's package network.
