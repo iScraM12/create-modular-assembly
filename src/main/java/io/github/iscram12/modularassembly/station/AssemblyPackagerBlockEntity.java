@@ -36,6 +36,9 @@ import io.github.iscram12.modularassembly.registry.MADataComponents;
 import io.github.iscram12.modularassembly.station.StationRouter.Action;
 import io.github.iscram12.modularassembly.station.StationRouter.Role;
 import io.github.iscram12.modularassembly.station.StationRouter.Route;
+import io.github.iscram12.modularassembly.step.AssemblyStep;
+import io.github.iscram12.modularassembly.step.StepReader;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -109,6 +112,11 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     private static final int MAX_RECENT_RECIPES = 4;
     /** How long a line's exit waits, with nothing arriving, for the rest of a batch its entry announced. */
     private static final int LINE_TIMEOUT = 200;
+    private static final int MAX_IN_FLIGHT = 64;
+    /** How often a stopped line's exit looks along the line again to see whether the idle machine was fixed. */
+    private static final int STALL_CHECK = 40;
+    /** The side lamps of a stopped line's exit flash on and off this many ticks each. */
+    private static final int FLASH = 10;
 
     /**
      * A finished item waiting to leave with the rest of its batch.
@@ -119,6 +127,13 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     }
 
     /** On a Saw exit: a batch the feeding packager put into the Saw, and how many of its items are still to come. */
+    /**
+     * On a line's exit: one item its entry put on the belt, as it was then, with the choices of its package. The exit
+     * takes these in order as the items come off the line (belts keep order).
+     */
+    private record Flight(ItemStack item, List<String> choices) {
+    }
+
     private record Expected(int remaining, List<String> choices) {
     }
 
@@ -134,6 +149,16 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     private BlockPos partner;
     /** On a line's exit: the id of its line in the Address Book; 0 for none. */
     private int exitLineId;
+    /** On a line's exit: the items on their way along the line, oldest first. */
+    private final ArrayDeque<Flight> inFlight = new ArrayDeque<>();
+    /**
+     * On a line's exit: an item that came off the line unchanged (a machine did nothing, e.g. an empty Deployer); it
+     * stays at the end of the line, and the exit stops, until the machine for {@link #stalledStep} is back.
+     */
+    private ItemStack stalledItem = ItemStack.EMPTY;
+    /** The automatic address of the step that was not done to {@link #stalledItem}. */
+    private String stalledStep = "";
+    private long lastStallCheck;
     /** The Address Book this packager uses; null for automatic addresses. */
     @Nullable
     private UUID bookId;
@@ -293,6 +318,8 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         stationAddress = "";
         startRecipe = null;
         expected.clear();
+        inFlight.clear();
+        stalledItem = ItemStack.EMPTY;
         notifyUpdate();
         releaseFrogport(previous);
     }
@@ -623,7 +650,16 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             return;
         }
         route(idle, saw, catchOnly);
+        if (stalled() && level.getGameTime() - refusedAt > CATCH_SETTLE * 2) {
+            // The item was taken off the belt: nothing holds the line any more.
+            stalledItem = ItemStack.EMPTY;
+            stalledStep = "";
+            setChanged();
+        }
         setStatus(stationStatus(saw, catchOnly));
+        if (stalled()) {
+            flashLamps();
+        }
     }
 
     // Start station
@@ -896,10 +932,28 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         RecipeManager recipes = level.getRecipeManager();
         boolean fromSaw = feedingSaw() != null || catchingSaw() != null;
         List<String> batchChoices = expected.isEmpty() ? choices : expected.getFirst().choices();
+        Flight flight = exitLineId != 0 ? matchFlight(recipes, stack) : null;
+        String retryStep = null;
+        if (flight != null) {
+            batchChoices = flight.choices();
+            if (ItemStack.isSameItemSameComponents(flight.item(), stack)) {
+                // It came off the line as it went on: a machine did nothing. Stop here instead of sending it round,
+                // until the machine is back; then it goes round again to the step it missed.
+                retryStep = stallResolved(recipes, stack, flight);
+                if (retryStep == null) {
+                    return stack;
+                }
+            }
+        }
         Role role = role(recipes, true, fromSaw).withChoices(batchChoices);
         List<ResourceLocation> known = new ArrayList<>(recentRecipes);
         java.util.Collections.reverse(known);
         Route route = StationRouter.route(recipes, level.registryAccess(), role, known, stack);
+        if (retryStep != null && !retryStep.isEmpty()) {
+            // A base item has no progress to route by; send it straight back to the step it missed.
+            route = new Route(Action.SEND, resolver().fromAutomatic(retryStep), route.recipe(),
+                AssemblyRouteEvent.Kind.STEP);
+        }
         if (route.action() != Action.SEND || route.address() == null) {
             if (!simulate) {
                 refusedAt = level.getGameTime();
@@ -920,10 +974,109 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         }
         noteRecipe(route.recipe());
         refusedCatch = ItemStack.EMPTY;
+        if (flight != null) {
+            consumeFlight(flight, stack.getCount());
+        }
         outgoing.add(new Outgoing(stack.copy(), address, batchChoices, false));
         arrived(stack.getCount());
         setChanged();
         return ItemStack.EMPTY;
+    }
+
+    /** On a line's exit: the entry put this item on the belt. */
+    private void launched(ItemStack item, List<String> itemChoices) {
+        if (inFlight.size() >= MAX_IN_FLIGHT) {
+            inFlight.removeFirst();
+        }
+        inFlight.addLast(new Flight(item.copy(), List.copyOf(itemChoices)));
+        setChanged();
+    }
+
+    /**
+     * The flight an item coming off the line belongs to: the oldest one, since belts keep order; for an incomplete item
+     * the oldest one of its recipe, dropping older flights of other recipes (taken off the belt by hand).
+     */
+    @Nullable
+    private Flight matchFlight(RecipeManager recipes, ItemStack stack) {
+        if (inFlight.isEmpty()) {
+            return null;
+        }
+        ResourceLocation recipe = StepReader.next(recipes, stack).map(AssemblyStep::recipeId).orElse(null);
+        if (recipe == null) {
+            return inFlight.getFirst();
+        }
+        for (Flight flight : inFlight) {
+            ResourceLocation flightRecipe = StepReader.next(recipes, flight.item()).map(AssemblyStep::recipeId)
+                .orElseGet(() -> StepReader.firstSteps(recipes, flight.item()).stream().map(AssemblyStep::recipeId)
+                    .filter(recipe::equals).findFirst().orElse(null));
+            if (recipe.equals(flightRecipe)) {
+                while (inFlight.getFirst() != flight) {
+                    inFlight.removeFirst();
+                }
+                return flight;
+            }
+        }
+        return inFlight.getFirst();
+    }
+
+    private void consumeFlight(Flight flight, int count) {
+        if (inFlight.peekFirst() != flight) {
+            return;
+        }
+        inFlight.removeFirst();
+        if (flight.item().getCount() > count) {
+            inFlight.addFirst(new Flight(flight.item().copyWithCount(flight.item().getCount() - count), flight.choices()));
+        }
+        setChanged();
+    }
+
+    /**
+     * For an item that came off the line unchanged: notes the stop the first time, and every {@value #STALL_CHECK}
+     * ticks looks along the line again; once a machine does the item's next step (a Deployer was given the right item,
+     * a Spout the right fluid), the stop ends: returns the step the item missed, so it goes round again. Null while
+     * stopped.
+     */
+    @Nullable
+    private String stallResolved(RecipeManager recipes, ItemStack stack, Flight flight) {
+        long now = level.getGameTime();
+        refusedAt = now;
+        if (!ItemStack.isSameItemSameComponents(stalledItem, stack)) {
+            stalledItem = stack.copyWithCount(1);
+            stalledStep = StepReader.next(recipes, stack)
+                .map(step -> Addresses.AUTOMATIC.stepAddress(StationRouter.pick(step.next(), flight.choices())))
+                .orElseGet(() -> StepReader.firstSteps(recipes, stack).stream().findFirst()
+                    .map(step -> Addresses.AUTOMATIC.stepAddress(StationRouter.pick(step.next(), flight.choices())))
+                    .orElse(""));
+            lastStallCheck = now;
+            setChanged();
+            if (MAConfig.LOG_ROUTES.get()) {
+                ModularAssembly.LOGGER.info("{} at {}: {} came off the line unchanged ({} not done); the line stops",
+                    label(true), worldPosition.toShortString(), stack.getHoverName().getString(), stalledStep);
+            }
+            return null;
+        }
+        if (now - lastStallCheck < STALL_CHECK) {
+            return null;
+        }
+        lastStallCheck = now;
+        if (!(level.getBlockEntity(partner) instanceof AssemblyPackagerBlockEntity entry)
+            || !io.github.iscram12.modularassembly.book.LinePairing.detectSteps(level, entry).contains(stalledStep)) {
+            return null;
+        }
+        if (MAConfig.LOG_ROUTES.get()) {
+            ModularAssembly.LOGGER.info("{} at {}: a machine for {} is back; the line goes on", label(true),
+                worldPosition.toShortString(), stalledStep);
+        }
+        String step = stalledStep;
+        stalledItem = ItemStack.EMPTY;
+        stalledStep = "";
+        setChanged();
+        return step;
+    }
+
+    /** Whether this line's exit has stopped because an item came off the line unchanged. */
+    public boolean stalled() {
+        return !stalledItem.isEmpty();
     }
 
     /** Puts the next queued item on the Depot (or into the Saw) once the one before it has left. */
@@ -945,6 +1098,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             feedRefused = false;
             next = queue.extractItem(slot, 1, false);
             ItemHandlerHelper.insertItem(inventory, next, false);
+            AssemblyPackagerBlockEntity exit = targetIsBelt() ? pairedExit() : null;
+            if (exit != null) {
+                exit.launched(next, choices);
+            }
             // Noted now: a fast machine can finish the item before the station looks again.
             noteRecipe(StationRouter.recipeOnArrival(recipes, role, next));
             notePlaced(recipes, role, next);
@@ -1269,6 +1426,15 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         }
     }
 
+    /** The side lamps of a stopped line's exit flash; the lens stays dark (its status is red). */
+    private void flashLamps() {
+        BlockState state = getBlockState();
+        boolean on = (level.getGameTime() / FLASH) % 2 == 0;
+        if (state.hasProperty(AssemblyPackagerBlock.RUNNING) && state.getValue(AssemblyPackagerBlock.RUNNING) != on) {
+            level.setBlock(worldPosition, state.setValue(AssemblyPackagerBlock.RUNNING, on), Block.UPDATE_CLIENTS);
+        }
+    }
+
     private Component stationStatus(@Nullable SawBlockEntity saw, boolean catchOnly) {
         IItemHandler inventory = targetInventory.getInventory();
         if (catchOnly) {
@@ -1287,6 +1453,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (!ready.isEmpty()) {
             return Component.translatable("create_modular_assembly.station.sending", describe(ready),
                 outgoing.stream().filter(Outgoing::ready).findFirst().get().address()).withStyle(ChatFormatting.GRAY);
+        }
+        if (stalled()) {
+            return Component.translatable("create_modular_assembly.station.stalled", stalledItem.getHoverName(),
+                stalledStep).withStyle(ChatFormatting.RED);
         }
         if (!refusedCatch.isEmpty() && level.getGameTime() - refusedAt <= CATCH_SETTLE) {
             return Component.translatable("create_modular_assembly.station.blocked", refusedCatch.getHoverName())
@@ -1448,6 +1618,17 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         super.read(tag, registries, clientPacket);
         stationAddress = tag.getString("StationAddress");
         lineId = tag.getInt("LineId");
+        inFlight.clear();
+        ListTag flightTag = tag.getList("InFlight", Tag.TAG_COMPOUND);
+        for (int i = 0; i < flightTag.size(); i++) {
+            CompoundTag entry = flightTag.getCompound(i);
+            ItemStack item = ItemStack.parseOptional(registries, entry.getCompound("Item"));
+            if (!item.isEmpty()) {
+                inFlight.add(new Flight(item, readStrings(entry.getList("Choices", Tag.TAG_STRING))));
+            }
+        }
+        stalledItem = ItemStack.parseOptional(registries, tag.getCompound("StalledItem"));
+        stalledStep = tag.getString("StalledStep");
         exitLineId = tag.getInt("ExitLineId");
         partner = net.minecraft.nbt.NbtUtils.readBlockPos(tag, "Partner").orElse(null);
         bookId = tag.hasUUID("Book") ? tag.getUUID("Book") : null;
@@ -1505,6 +1686,20 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         tag.putString("StationAddress", stationAddress);
         if (lineId != 0) {
             tag.putInt("LineId", lineId);
+        }
+        if (!inFlight.isEmpty()) {
+            ListTag flightTag = new ListTag();
+            for (Flight flight : inFlight) {
+                CompoundTag entry = new CompoundTag();
+                entry.put("Item", flight.item().save(registries));
+                entry.put("Choices", writeStrings(flight.choices()));
+                flightTag.add(entry);
+            }
+            tag.put("InFlight", flightTag);
+        }
+        if (!stalledItem.isEmpty()) {
+            tag.put("StalledItem", stalledItem.save(registries));
+            tag.putString("StalledStep", stalledStep);
         }
         if (exitLineId != 0) {
             tag.putInt("ExitLineId", exitLineId);

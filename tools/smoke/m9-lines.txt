@@ -3,6 +3,8 @@
 // Written with the help of Claude, an AI assistant by Anthropic.
 forceload add 16 -16 64 16
 fill 36 238 -2 50 246 2 minecraft:air
+// Create breaks a removed belt's other segments a tick later, which would also break belts placed right away.
+#wait 1
 // A book with the line "mill".
 modularassembly book 00000000-0000-0000-0000-00000000aaaa line add mill
 // Layout: Hopper over Entry E (39) -> belt 40..43 running +X, a Press over 41, a Deployer with a Cogwheel over 42 -> Exit X (44).

@@ -1,0 +1,64 @@
+// Line stations, part 3 smoke test (0.11.2): the exit's in-flight list and the stop on "no progress". Run against
+// ./gradlew runServer with RCON on (see AGENTS.md).
+// Written with the help of Claude, an AI assistant by Anthropic.
+forceload add 16 -16 64 16
+fill 36 248 -2 50 256 2 minecraft:air
+// Create breaks a removed belt's other segments a tick later, which would also break belts placed right away.
+#wait 1
+modularassembly book 00000000-0000-0000-0000-00000000bbbb line remove mech
+modularassembly book 00000000-0000-0000-0000-00000000bbbb line add mech
+// The Deployer holds a Stick (an empty Deployer or Spout over a belt holds items until it gets one, so it never lets an
+// item pass unchanged; a wrong item or fluid does). Pairing finds nothing, so the step is ticked by hand.
+modularassembly book 00000000-0000-0000-0000-00000000bbbb line step mech "deploy/cogwheel"
+// Layout: Hopper over Entry E (39) -> belt 40..42 running +X with a Deployer holding a Stick over 41 -> Exit X (43).
+setblock 40 250 1 create:creative_motor[facing=north]
+setblock 40 250 0 create:belt[facing=east,slope=horizontal,part=start,casing=false]{IsController:1b,Index:0,Length:3,Casing:"NONE"}
+setblock 41 250 0 create:belt[facing=east,slope=horizontal,part=middle,casing=false]{Controller:[I;40,250,0],Index:1,Length:3,Casing:"NONE"}
+setblock 42 250 0 create:belt[facing=east,slope=horizontal,part=end,casing=false]{Controller:[I;40,250,0],Index:2,Length:3,Casing:"NONE"}
+setblock 41 252 0 create:deployer[facing=down,axis_along_first=false]
+setblock 41 252 1 create:creative_motor[facing=north]
+setblock 41 253 0 minecraft:hopper[facing=down]
+item replace block 41 253 0 container.0 with minecraft:stick 1
+setblock 39 250 0 create_modular_assembly:assembly_packager[facing=west]
+setblock 43 250 0 create_modular_assembly:assembly_packager[facing=east]
+setblock 39 251 0 minecraft:hopper[facing=down]
+#wait 1
+modularassembly book 00000000-0000-0000-0000-00000000bbbb pair mech 39 250 0 43 250 0
+// 1. A Golden Sheet (Precision Mechanism, first step deploy/cogwheel) passes the Deployer unchanged.
+data modify block 39 251 0 Items append value {id:"create:cardboard_package_12x12",count:1,Slot:0b,components:{"create:package_contents":[{item:{id:"create:golden_sheet",count:1},slot:0}],"create:package_address":"mech"}}
+#wait 2
+// expect one flight on X (the Golden Sheet)
+data get block 43 250 0 InFlight
+#wait 10
+// expect X stalled on the Golden Sheet with step deploy/cogwheel, no package, the sheet still at the end of the belt,
+// and X's lamps flashing (RUNNING changing between the two reads)
+data get block 43 250 0 StalledItem
+data get block 43 250 0 StalledStep
+data get block 43 250 0 HeldBox
+data get block 40 250 0 Inventory
+execute if block 43 250 0 create_modular_assembly:assembly_packager[running=true]
+#wait 0.5
+execute if block 43 250 0 create_modular_assembly:assembly_packager[running=true]
+// 2. The Deployer gets a Cogwheel instead (replaced, since its held item cannot be set): within two seconds X sees the
+// step is back and lets the sheet go round again.
+setblock 41 253 0 minecraft:air
+setblock 41 252 0 minecraft:air
+// (its Stick drops; removed before it lands on the belt)
+kill @e[type=item]
+setblock 41 252 0 create:deployer[facing=down,axis_along_first=false]
+setblock 41 253 0 minecraft:hopper[facing=down]
+item replace block 41 253 0 container.0 with create:cogwheel 1
+#wait 4
+// expect no stall and X holding a package for mech with the Golden Sheet; nothing on the belt
+data get block 43 250 0 StalledItem
+data get block 43 250 0 HeldBox
+data get block 40 250 0 Inventory
+// 3. Round two: the Deployer now puts the Cogwheel on, so X sends an Incomplete Precision Mechanism on to its next
+// step (deploy/large_cogwheel, not on this line) without stopping.
+data modify block 39 251 0 Items append from block 43 250 0 HeldBox
+data remove block 43 250 0 HeldBox
+#wait 14
+// expect a package for deploy/large_cogwheel holding an Incomplete Precision Mechanism, and no stall
+data get block 43 250 0 HeldBox
+data get block 43 250 0 StalledItem
+data get block 43 250 0 InFlight

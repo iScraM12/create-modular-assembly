@@ -125,5 +125,6 @@
   "create_modular_assembly.role.line_exit_of": "Exit of line %s",
   "create_modular_assembly.role.line_missing": "Entry of a line its Address Book no longer has",
   "create_modular_assembly.goggles.exit_at": "Exit at %s",
-  "create_modular_assembly.goggles.entry_at": "Entry at %s"
+  "create_modular_assembly.goggles.entry_at": "Entry at %s",
+  "create_modular_assembly.station.stalled": "Line stopped: %s came out unchanged (%s not done)"
 }
