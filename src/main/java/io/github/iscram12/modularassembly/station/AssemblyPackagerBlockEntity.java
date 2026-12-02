@@ -107,6 +107,8 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     /** The most caught items waiting to leave; more stay on the belt or in the Saw until a package has gone. */
     private static final int MAX_CAUGHT = 2 * MAX_BATCH;
     private static final int MAX_RECENT_RECIPES = 4;
+    /** How long a line's exit waits, with nothing arriving, for the rest of a batch its entry announced. */
+    private static final int LINE_TIMEOUT = 200;
 
     /**
      * A finished item waiting to leave with the rest of its batch.
@@ -125,6 +127,13 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
      * actually uses comes from {@link #effectiveStation()}, which applies the linked Address Book.
      */
     private String stationAddress = "";
+    /** On a line's entry: the id of its line in the Address Book; 0 for none. Its address is the line's name. */
+    private int lineId;
+    /** On a line's entry: its exit packager; on a line's exit: its entry packager. */
+    @Nullable
+    private BlockPos partner;
+    /** On a line's exit: the id of its line in the Address Book; 0 for none. */
+    private int exitLineId;
     /** The Address Book this packager uses; null for automatic addresses. */
     @Nullable
     private UUID bookId;
@@ -208,7 +217,94 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
 
     /** The address this station receives packages at, after its Address Book. */
     public String effectiveStation() {
+        BookTable.Line line = entryLine();
+        if (line != null) {
+            return io.github.iscram12.modularassembly.naming.Tokens.fit(line.name());
+        }
         return stationAddress.isEmpty() ? "" : resolver().fromAutomatic(stationAddress);
+    }
+
+    /** The line this packager is the entry of, if its book still has it. Works on both sides. */
+    @Nullable
+    public BookTable.Line entryLine() {
+        if (lineId == 0) {
+            return null;
+        }
+        BookTable book = AddressBooks.lookup(level, bookId);
+        return book != null ? book.line(lineId) : null;
+    }
+
+    /** The line this packager is the exit of, if its book still has it. Works on both sides. */
+    @Nullable
+    public BookTable.Line exitLine() {
+        if (exitLineId == 0) {
+            return null;
+        }
+        BookTable book = AddressBooks.lookup(level, bookId);
+        return book != null ? book.line(exitLineId) : null;
+    }
+
+    /** Whether this packager serves a step: a step address set, or the entry of a line. */
+    public boolean hasStation() {
+        return !stationAddress.isEmpty() || lineId != 0;
+    }
+
+    /** The block in front of this packager that it works on. */
+    public BlockPos targetPosition() {
+        return targetPos();
+    }
+
+    /**
+     * Makes this packager the entry of a line of the given book: it takes the line's packages (its Frogport gets the
+     * line's name) and puts their items on the belt in front of it. Any step or exit role it had goes.
+     */
+    public void makeLineEntry(UUID book, int line) {
+        String previous = effectiveStation();
+        bookId = book;
+        lineId = line;
+        exitLineId = 0;
+        partner = null;
+        stationAddress = "";
+        startRecipe = null;
+        lastIgnored = ItemStack.EMPTY;
+        notifyUpdate();
+        if (level != null && !level.isClientSide()
+            && level.getBlockEntity(worldPosition.above()) instanceof FrogportBlockEntity port
+            && (previous.equals(port.addressFilter) || port.addressFilter == null || port.addressFilter.isBlank()
+            || port.addressFilter.equals(frogportGiven))) {
+            setFrogportAddress(port, effectiveStation());
+            frogportGiven = effectiveStation();
+        }
+    }
+
+    /** On a line's entry: remembers its exit, which is told how many items each package brings. */
+    public void pairExit(BlockPos exit) {
+        partner = exit;
+        notifyUpdate();
+    }
+
+    /** Makes this packager the exit of a line: it catches the line's items and sends them on. */
+    public void makeLineExit(UUID book, int line, BlockPos entry) {
+        String previous = effectiveStation();
+        bookId = book;
+        exitLineId = line;
+        lineId = 0;
+        partner = entry;
+        stationAddress = "";
+        startRecipe = null;
+        expected.clear();
+        notifyUpdate();
+        releaseFrogport(previous);
+    }
+
+    /** The exit this entry is paired with, if it is still there and still paired back. */
+    @Nullable
+    private AssemblyPackagerBlockEntity pairedExit() {
+        if (lineId == 0 || partner == null || level == null) {
+            return null;
+        }
+        return level.getBlockEntity(partner) instanceof AssemblyPackagerBlockEntity exit && exit.exitLineId == lineId
+            && worldPosition.equals(exit.partner) ? exit : null;
     }
 
     /** Links this packager to an Address Book; the book is not used up. */
@@ -218,6 +314,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         }
         String previous = effectiveStation();
         bookId = id;
+        // Line ids belong to a book: a different book (or none) ends the line roles.
+        lineId = 0;
+        exitLineId = 0;
+        partner = null;
         notifyUpdate();
         if (level != null && !level.isClientSide()
             && level.getBlockEntity(worldPosition.above()) instanceof FrogportBlockEntity port
@@ -279,6 +379,11 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         batchSize = Math.max(1, Math.min(MAX_BATCH, newBatchSize));
         lastStock = -1;
         stationAddress = start != null ? "" : station;
+        if (start != null || !station.isEmpty()) {
+            lineId = 0;
+            exitLineId = 0;
+            partner = null;
+        }
         lastIgnored = ItemStack.EMPTY;
         if (start != null) {
             releaseFrogport(previousStation);
@@ -302,7 +407,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
      *                    empty field when it closes.
      */
     private void syncFrogport(boolean onlyIfEmpty) {
-        if (level == null || level.isClientSide() || stationAddress.isEmpty() || startRecipe != null
+        if (level == null || level.isClientSide() || !hasStation() || startRecipe != null
             || feedingSaw() != null) {
             return;
         }
@@ -434,8 +539,8 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
      * items. Its target, if any, is not part of the station.
      */
     public boolean catchOnly() {
-        return stationAddress.isEmpty() && startRecipe == null && feedingSaw() == null
-            && (catchingSaw() != null || feedingBelt() != null);
+        return !hasStation() && startRecipe == null && feedingSaw() == null
+            && (exitLineId != 0 || catchingSaw() != null || feedingBelt() != null);
     }
 
     private Role role(RecipeManager recipes, boolean exit) {
@@ -457,7 +562,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                 addresses.add(resolver.fromAutomatic(automatic));
             }
         }
-        if (!stationAddress.isEmpty()) {
+        if (hasStation()) {
             addresses.add(effectiveStation());
         }
         return new Role(addresses, true, resolver, choices);
@@ -465,9 +570,14 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
 
     private String label(boolean exit) {
         if (exit) {
+            BookTable.Line line = exitLine();
+            if (line != null) {
+                return "Exit of line " + line.name();
+            }
             return feedingBelt() != null && catchingSaw() == null && feedingSaw() == null ? "Line exit" : "Saw exit";
         }
-        return "Station " + effectiveStation();
+        BookTable.Line line = entryLine();
+        return line != null ? "Entry of line " + line.name() : "Station " + effectiveStation();
     }
 
     /**
@@ -502,9 +612,13 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             start(idle);
             return;
         }
+        if (lineId != 0 && entryLine() == null) {
+            setStatus(Component.translatable("create_modular_assembly.role.line_missing").withStyle(ChatFormatting.GOLD));
+            return;
+        }
         SawBlockEntity saw = feedingSaw();
         boolean catchOnly = saw == null && catchOnly();
-        if (saw == null && stationAddress.isEmpty() && !catchOnly) {
+        if (saw == null && !hasStation() && !catchOnly) {
             setStatus(Component.translatable("create_modular_assembly.station.none").withStyle(ChatFormatting.GOLD));
             return;
         }
@@ -738,11 +852,12 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                 if (belt == null || (beltEmpty && since > CATCH_SETTLE) || since > EXIT_TIMEOUT) {
                     markReady();
                 }
-            } else if (sawEmpty && !holding && hasUnready() && since > EXIT_TIMEOUT) {
-                // The rest of the batch is not coming (taken out by hand, or the Saw refused it): send what came.
+            } else if (sawEmpty && beltEmpty && !holding && hasUnready()
+                && since > (belt != null || exitLineId != 0 ? LINE_TIMEOUT : EXIT_TIMEOUT)) {
+                // The rest of the batch is not coming (taken out by hand, or the machine refused it): send what came.
                 if (MAConfig.LOG_ROUTES.get()) {
-                    ModularAssembly.LOGGER.info("{} at {}: {} item(s) of the batch did not come out of the Saw; "
-                        + "sending the rest", label, worldPosition.toShortString(), expected.getFirst().remaining());
+                    ModularAssembly.LOGGER.info("{} at {}: {} item(s) of the batch did not come out; sending the rest",
+                        label, worldPosition.toShortString(), expected.getFirst().remaining());
                 }
                 expected.removeFirst();
                 markReady();
@@ -1061,7 +1176,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     @Override
     public boolean unwrapBox(ItemStack box, boolean simulate) {
         if (startRecipe != null || animationTicks > 0 || level == null || feedingSaw() != null || catchOnly()
-            || targetBeltRunsBack()) {
+            || targetBeltRunsBack() || (lineId != 0 && entryLine() == null)) {
             return false;
         }
         IItemHandler inventory = targetInventory.getInventory();
@@ -1095,7 +1210,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                 break;
             }
         }
-        AssemblyPackagerBlockEntity exit = sawExitPackager();
+        AssemblyPackagerBlockEntity exit = pairedExit();
+        if (exit == null) {
+            exit = sawExitPackager();
+        }
         if (exit != null && exit != this) {
             exit.expectBatch(count(items), choices);
         }
@@ -1251,6 +1369,17 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (feedingSaw() != null) {
             return Component.translatable("create_modular_assembly.role.saw_exit");
         }
+        BookTable.Line entry = entryLine();
+        if (entry != null) {
+            return Component.translatable("create_modular_assembly.role.line_entry", entry.name());
+        }
+        if (lineId != 0) {
+            return Component.translatable("create_modular_assembly.role.line_missing");
+        }
+        BookTable.Line exitOf = exitLine();
+        if (exitOf != null) {
+            return Component.translatable("create_modular_assembly.role.line_exit_of", exitOf.name());
+        }
         if (catchOnly()) {
             return Component.translatable(catchingSaw() != null ? "create_modular_assembly.role.saw_exit"
                 : "create_modular_assembly.role.line_exit");
@@ -1299,6 +1428,11 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             tooltip.add(Component.literal(INDENT).append(Component.translatable(
                 "create_modular_assembly.goggles.last_sent", lastSentAddress).withStyle(ChatFormatting.DARK_GRAY)));
         }
+        if (partner != null && (lineId != 0 || exitLineId != 0)) {
+            tooltip.add(Component.literal(INDENT).append(Component.translatable(lineId != 0
+                ? "create_modular_assembly.goggles.exit_at" : "create_modular_assembly.goggles.entry_at",
+                partner.toShortString()).withStyle(ChatFormatting.DARK_GRAY)));
+        }
         BookTable book = AddressBooks.lookup(level, bookId);
         if (book != null) {
             tooltip.add(Component.literal(INDENT).append(Component.translatable(
@@ -1313,6 +1447,9 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     protected void read(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.read(tag, registries, clientPacket);
         stationAddress = tag.getString("StationAddress");
+        lineId = tag.getInt("LineId");
+        exitLineId = tag.getInt("ExitLineId");
+        partner = net.minecraft.nbt.NbtUtils.readBlockPos(tag, "Partner").orElse(null);
         bookId = tag.hasUUID("Book") ? tag.getUUID("Book") : null;
         frogportGiven = tag.getString("FrogportGiven");
         startRecipe = tag.contains("StartRecipe") ? ResourceLocation.tryParse(tag.getString("StartRecipe")) : null;
@@ -1366,6 +1503,15 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
         super.write(tag, registries, clientPacket);
         tag.putString("StationAddress", stationAddress);
+        if (lineId != 0) {
+            tag.putInt("LineId", lineId);
+        }
+        if (exitLineId != 0) {
+            tag.putInt("ExitLineId", exitLineId);
+        }
+        if (partner != null) {
+            tag.put("Partner", net.minecraft.nbt.NbtUtils.writeBlockPos(partner));
+        }
         if (bookId != null) {
             tag.putUUID("Book", bookId);
         }

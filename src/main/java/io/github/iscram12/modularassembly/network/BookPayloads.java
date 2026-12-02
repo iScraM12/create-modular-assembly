@@ -81,6 +81,20 @@ public final class BookPayloads {
         }
     }
 
+    /** Client to server: arm the book in hand to pair one of its lines (the Lines page's Pair button). */
+    public record ArmBook(UUID id, int lineId) implements CustomPacketPayload {
+        public static final Type<ArmBook> TYPE = payloadType("arm_book");
+        public static final StreamCodec<RegistryFriendlyByteBuf, ArmBook> STREAM_CODEC = StreamCodec.composite(
+            UUIDUtil.STREAM_CODEC, ArmBook::id,
+            net.minecraft.network.codec.ByteBufCodecs.VAR_INT, ArmBook::lineId,
+            ArmBook::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /** Server to client: the datapack step types, so screens name steps like the server. */
     /** The server's step names ({@link StepNameTable}), so client screens show the addresses stations really use. */
     public record SyncStepNames(Map<ResourceLocation, List<List<StepNameTable.Entry>>> table)
@@ -123,6 +137,7 @@ public final class BookPayloads {
         registrar.playToClient(SyncStepNames.TYPE, SyncStepNames.STREAM_CODEC,
             (payload, context) -> context.enqueueWork(() -> StepNameTable.setClient(payload.table())));
         registrar.playToServer(UpdateBook.TYPE, UpdateBook.STREAM_CODEC, BookPayloads::handleUpdate);
+        registrar.playToServer(ArmBook.TYPE, ArmBook.STREAM_CODEC, BookPayloads::handleArm);
         registrar.playToServer(StepsForItemPayloads.Request.TYPE, StepsForItemPayloads.Request.STREAM_CODEC,
             StepsForItemPayloads::handleRequest);
         registrar.playToClient(StepsForItemPayloads.Reply.TYPE, StepsForItemPayloads.Reply.STREAM_CODEC,
@@ -137,6 +152,22 @@ public final class BookPayloads {
             BookTable table = payload.table().cleaned();
             AddressBooks.get(player.server).put(payload.id(), table);
             broadcast(player.server, payload.id(), table);
+        });
+    }
+
+    private static void handleArm(ArmBook payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) {
+                return;
+            }
+            for (InteractionHand hand : InteractionHand.values()) {
+                ItemStack stack = player.getItemInHand(hand);
+                if (payload.id().equals(stack.get(MADataComponents.BOOK_ID.get()))) {
+                    io.github.iscram12.modularassembly.book.LinePairing.arm(player, stack, payload.lineId(),
+                        AddressBooks.get(player.server).table(payload.id()));
+                    return;
+                }
+            }
         });
     }
 

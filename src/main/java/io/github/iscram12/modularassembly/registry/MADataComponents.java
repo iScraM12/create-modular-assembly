@@ -4,6 +4,7 @@ package io.github.iscram12.modularassembly.registry;
 
 import com.mojang.serialization.Codec;
 import io.github.iscram12.modularassembly.ModularAssembly;
+import io.github.iscram12.modularassembly.book.LinePairing;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -29,6 +30,10 @@ public final class MADataComponents {
     public static final Supplier<DataComponentType<List<String>>> CHOICES = COMPONENTS.registerComponentType("choices",
         builder -> builder.persistent(Codec.STRING.listOf())
             .networkSynchronized(ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list(16))));
+
+    /** On an Address Book armed to pair a line: which line, and the entry packager once it was clicked. */
+    public static final Supplier<DataComponentType<LinePairing.Armed>> PAIRING = COMPONENTS.registerComponentType(
+        "pairing", builder -> builder.persistent(LinePairing.Armed.CODEC).networkSynchronized(LinePairing.Armed.STREAM_CODEC));
 
     private MADataComponents() {
     }
