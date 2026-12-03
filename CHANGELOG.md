@@ -3,6 +3,7 @@
 ## 0.12.0 (in development)
 
 - **Per-recipe addresses:** the Address Book's new Recipes tab gives one step of one recipe an address of its own; stations can serve it (click with the step's item, or pick it in the screen).
+- **KubeJS integration (optional):** `ModularAssemblyEvents.route` (change or cancel a package's address), `ModularAssemblyEvents.stepTypes` (name steps from scripts) and `ModularAssembly` helpers to look up addresses. Example in `docs/kubejs-example.js`.
 
 ## 0.11.0 (beta)
 

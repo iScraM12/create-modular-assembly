@@ -187,9 +187,10 @@ Kept out of the next version on purpose: Marc wants fewer features per release s
   - ~~Nicer tag names~~: dropped by Marc 2026-12-02.
   - **Per-recipe keys in the Address Book:** rename one step of one recipe (`create:precision_mechanism#2`) instead of every step with that address, so two recipes sharing a step can go to different stations.
   - **KubeJS binding for the route event:** let KubeJS scripts read and change a package's address (`api/AssemblyRouteEvent`), as an optional integration.
+  - **Start stations always wait for a full batch** (Marc, 2026-12-03, after KubeJS): an option so a start station never sends a partial batch.
 - **Not planned:** the Postbox convenience (a Postbox on an Assembly Packager that names itself and passes packages both ways). Marc does not need it; it is GitHub issue #1 (label enhancement) and will be picked up when someone asks for it.
 
-### Per-recipe addresses (0.12.0; Marc, 2026-12-02: a Recipes tab in the book)
+### Per-recipe addresses (0.12.0, passed 2026-12-03; Marc, 2026-12-02: a Recipes tab in the book)
 
 - **Key:** `address/RecipeKeys`: `<recipe id>#<step position from 1>` (`create:sequenced_assembly/precision_mechanism#1`); the position is in the recipe's sequence, so it covers every loop. Automatic addresses never contain `#`.
 - **Book:** `BookTable.recipeRenames` (codec field `recipe_renames`, optional; cleaned: valid key, non-empty address, at most 512). `AddressResolver.stepAddress(key, recipe, index)` (default: the plain step address); `BookResolver` returns the recipe's own address first, so it wins over lines and renames. `fromAutomatic(key)` returns the key's address for stations that store a key.
@@ -197,6 +198,14 @@ Kept out of the next version on purpose: Marc wants fewer features per release s
 - **Stations:** `stationAddress` may hold a key. `effectiveStation()` gives the book's address, or the step's normal address if the book has no entry (any more). Clicking with an item cycles the plain candidates, then the book's keys whose step the item stands for (`StationAssignment.recipeKeys`); the station screen lists the book's keys as extra step entries (tooltip "<step>, for <recipe> only").
 - **Book screen:** third tab "Recipes" (search box, one row per recipe with its result's icon, the number of own addresses in brackets); a recipe's page has one box per sequence step (label "N. <automatic step>", hint = its address without the per-recipe entry). `/modularassembly book <id> recipe|unrecipe <key> [address]`.
 - Smoke test `tools/smoke/m11-recipe.txt`; m6-book and m6-choice unchanged. Checked in the dev client: Recipes tab, a recipe's page, the station screen entry. Visual tip: clicking with `click.py` while the mouse is grabbed turns the camera (it moves the pointer first); press a button without moving it (XTestFakeButtonEvent only) after a teleport. An empty-hand click on a packager holding a package takes the package.
+
+### KubeJS (0.12.1; Marc, 2026-12-03: "everything": route event, step names, lookup helpers)
+
+- `compat/kubejs/ModularAssemblyKubeJSPlugin` (listed in `src/main/resources/kubejs.plugins.txt`, so only KubeJS loads it and KubeJS stays optional; compiled against `kubejs-neoforge` 2101.7.2-build.381 and `rhino` 2101.2.8-build.91 from `maven.latvian.dev/releases`, both `localRuntime` for dev runs, the pack's versions). Event group `ModularAssemblyEvents`, server scripts only:
+  - `route` (`RouteKubeEvent`: `item`, `kind` as lower-case string, `address` get/set, `station`, `level`, `pos`, `cancel()`), posted from a NeoForge listener on `AssemblyRouteEvent` at `EventPriority.LOWEST`, so scripts have the last word. The handler is declared `.hasResult()`: without it `event.cancel()` comes back as no result and nothing is cancelled (found in the smoke test).
+  - `stepTypes` (`StepTypesKubeEvent`: `word`, `machine`, `ingredient`, `remove` per recipe type, starting from the datapack file's definition), run through `StepTypes.setScriptHook` at the end of the step type reload listener; KubeJS loads server scripts before datapack reload listeners run, so the hook sees them. Script definitions win over files and are synced to clients with the others.
+- Binding `ModularAssembly` (`ModularAssemblyScripts`, server scripts): `nextStep(item)`, `firstSteps(item)`, `recipeSteps(recipeId)` (automatic addresses), `stationAddress(level, pos)`, `addressAt(level, pos, item)` (with the packager's book, per-recipe addresses included).
+- Example script `docs/kubejs-example.js` (logging only, the rest commented out). Smoke test `tools/smoke/m12-kubejs.txt` with `tools/smoke/kubejs/server_scripts/modular_assembly_test.js` copied to `run/kubejs/server_scripts/` (pressing renamed to `squash`, output to `kjs/output/...`, a cancelled route, helpers logged to `run/logs/kubejs/server.log`).
 
 ## Milestones
 

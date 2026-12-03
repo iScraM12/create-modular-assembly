@@ -51,6 +51,16 @@ public final class StepTypes {
     public static final String DIRECTORY = "modular_assembly/step_types";
 
     private static volatile Map<ResourceLocation, Definition> definitions = Map.of();
+    /**
+     * Extra definitions from scripts (the KubeJS integration sets this): given the datapack definitions after a reload,
+     * returns the definitions to use. Scripts win over datapack files.
+     */
+    @Nullable
+    private static volatile java.util.function.UnaryOperator<Map<ResourceLocation, Definition>> scriptHook;
+
+    public static void setScriptHook(@Nullable java.util.function.UnaryOperator<Map<ResourceLocation, Definition>> hook) {
+        scriptHook = hook;
+    }
 
     private StepTypes() {
     }
@@ -81,8 +91,18 @@ public final class StepTypes {
             files.forEach((file, json) -> Definition.CODEC.parse(JsonOps.INSTANCE, json)
                 .resultOrPartial(error -> ModularAssembly.LOGGER.error("Step type {} is invalid: {}", file, error))
                 .ifPresent(definition -> loaded.put(definition.recipeType(), definition)));
-            set(loaded);
-            ModularAssembly.LOGGER.info("Create: Modular Assembly loaded {} step type definitions", loaded.size());
+            Map<ResourceLocation, Definition> result = loaded;
+            java.util.function.UnaryOperator<Map<ResourceLocation, Definition>> hook = scriptHook;
+            if (hook != null) {
+                try {
+                    result = hook.apply(Map.copyOf(loaded));
+                } catch (RuntimeException e) {
+                    ModularAssembly.LOGGER.error("Step types from scripts failed", e);
+                }
+            }
+            set(result);
+            ModularAssembly.LOGGER.info("Create: Modular Assembly loaded {} step type definitions ({} from files)",
+                result.size(), loaded.size());
         }
     }
 }

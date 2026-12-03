@@ -1,0 +1,32 @@
+// KubeJS integration smoke test (0.12.1), run against ./gradlew runServer with RCON on (see AGENTS.md).
+// Written with the help of Claude, an AI assistant by Anthropic.
+// Needs tools/smoke/kubejs/server_scripts/modular_assembly_test.js copied into run/kubejs/server_scripts/ before the
+// server starts (KubeJS is in the dev runtime). The script renames pressing to "squash", sends finished products to
+// kjs/output/<item>, cancels everything a station named "hold" sends, and logs the helpers (grep MA-TEST in the log).
+forceload add 16 -16 90 16
+fill 74 218 -2 86 224 2 minecraft:air
+// 1. A filling station sends a Sturdy Sheet whose next step is pressing to "squash" (the script's step word).
+setblock 75 220 0 create:depot
+setblock 76 220 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 76 220 0 {StationAddress:"fill/lava"}
+data merge block 75 220 0 {HeldItem:{Item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/sturdy_sheet",step:1,progress:0.333}}}}}
+#wait 3
+// expect a package addressed squash
+data get block 76 220 0 HeldBox
+// 2. A finished Sturdy Sheet at the squash station goes to kjs/output/sturdy_sheet.
+setblock 79 220 0 create:depot
+setblock 80 220 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 80 220 0 {StationAddress:"squash",LastRecipe:"create:sequenced_assembly/sturdy_sheet"}
+data merge block 79 220 0 {HeldItem:{Item:{id:"create:sturdy_sheet",count:1}}}
+#wait 3
+// expect a package addressed kjs/output/sturdy_sheet
+data get block 80 220 0 HeldBox
+// 3. A station named "hold" keeps its item: the script cancels the route.
+setblock 83 220 0 create:depot
+setblock 84 220 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 84 220 0 {StationAddress:"hold"}
+data merge block 83 220 0 {HeldItem:{Item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/sturdy_sheet",step:1,progress:0.333}}}}}
+#wait 3
+// expect no package and the sheet still on the Depot
+data get block 84 220 0 HeldBox
+data get block 83 220 0 HeldItem

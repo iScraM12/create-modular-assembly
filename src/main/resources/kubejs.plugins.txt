@@ -1,0 +1,1 @@
+io.github.iscram12.modularassembly.compat.kubejs.ModularAssemblyKubeJSPlugin
