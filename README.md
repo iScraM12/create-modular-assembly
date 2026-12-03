@@ -4,7 +4,9 @@ A Create addon for Minecraft 1.21.1 (NeoForge) that splits sequenced assembly li
 
 An **Assembly Packager** at each station reads which step an incomplete item needs next and addresses its package to the station that does that step. Frogports, chain conveyors and train Postboxes carry it there. Stations can be shared between recipes, rearranged and spread across a base instead of one fixed belt per recipe.
 
-**Status:** 0.9.0, the first public beta. Tested in the Freight & Flight modpack, also with Create trains, Loconautics physics trains and Create Aeronautics ships. Back up your world and report problems in the [issues](https://github.com/iScraM12/create-modular-assembly/issues). Download it from [GitHub releases](https://github.com/iScraM12/create-modular-assembly/releases) or, once its moderators approve it, from [CurseForge](https://www.curseforge.com/minecraft/mc-mods/create-modular-assembly).
+**Status:** 0.12.0, beta. Tested in the Freight & Flight modpack, also with Create trains, Loconautics physics trains and Create Aeronautics ships. Back up your world before trying it. Download it from [GitHub releases](https://github.com/iScraM12/create-modular-assembly/releases) or [CurseForge](https://www.curseforge.com/minecraft/mc-mods/create-modular-assembly).
+
+**Feedback is welcome:** bug reports, ideas, questions, or just how you use it. Open an [issue](https://github.com/iScraM12/create-modular-assembly/issues); every report helps shape the next version.
 
 ## The Assembly Packager
 
