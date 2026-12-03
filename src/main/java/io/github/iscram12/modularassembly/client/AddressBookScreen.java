@@ -653,8 +653,8 @@ public class AddressBookScreen extends AbstractSimiScreen {
                 break;
             }
             EditLine line = lines.get(index);
-            graphics.drawString(font, Component.translatable("create_modular_assembly.book.line_row",
-                line.steps.size()), x + RIGHT_X, rowY, HINT, false);
+            graphics.drawString(font, Component.translatable(line.steps.size() == 1
+                ? "create_modular_assembly.book.line_row_one" : "create_modular_assembly.book.line_row", line.steps.size()), x + RIGHT_X, rowY, HINT, false);
             underline(graphics, x + RIGHT_X + 6, rowY + 20, RIGHT_W - 48);
         }
     }

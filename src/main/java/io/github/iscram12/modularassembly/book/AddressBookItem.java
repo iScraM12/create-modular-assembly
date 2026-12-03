@@ -126,8 +126,9 @@ public class AddressBookItem extends Item {
             tooltip.add(Component.translatable("create_modular_assembly.book.tooltip_affix", example)
                 .withStyle(ChatFormatting.GRAY));
         }
-        tooltip.add(Component.translatable("create_modular_assembly.book.tooltip_renames",
-            table.renames().size() + table.words().size()).withStyle(ChatFormatting.GRAY));
+        int renames = table.renames().size() + table.words().size();
+        tooltip.add(Component.translatable(renames == 1 ? "create_modular_assembly.book.tooltip_renames_one"
+            : "create_modular_assembly.book.tooltip_renames", renames).withStyle(ChatFormatting.GRAY));
         if (!table.unknown().isEmpty()) {
             tooltip.add(Component.translatable("create_modular_assembly.book.tooltip_unknown",
                 Addresses.forBook(table).unknownAddress()).withStyle(ChatFormatting.GRAY));

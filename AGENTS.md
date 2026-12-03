@@ -218,3 +218,10 @@ M0 repo and build · M1 step reading and automatic names (`/modularassembly next
 - **Screen:** two Create `IconButton`s left of the grid (`x + 5`, rows `GRID_Y` and `GRID_Y + SLOT + 2`), visible in start mode: the toggle (`I_PARTIAL_REQUESTS` / `I_FULL_REQUESTS`, green when on) and Send now (`I_SEND_ONLY`, only while the toggle is on). Send now sends `ConfigurePackagerPayload` at once with `sendNow = true`, so the screen's other choices apply first. The payload has seven fields, so its `StreamCodec` is written out by hand (`composite` takes at most six).
 - Smoke test `tools/smoke/m14-full-batch.txt`; checked in the dev client (buttons, tooltips, Send now, toggling off).
 
+### 0.12.0 release (Marc, 2026-12-03: everything works; release on GitHub and CurseForge after new screenshots, a documentation check and Ponder updates)
+
+- Docs: README lost its "in testing" labels and got KubeJS under requirements and the full book command list; `docs/description.md` gained per-recipe addresses, full batches, the line rule and KubeJS.
+- Ponder: start station (full batches, Send now), line (which recipes a line takes), Address Book (Recipes tab); checked in the dev client.
+- Screenshots in `docs/images/` retaken at GUI scale 4 on a 1920x1080 Xvfb display (client `--width 1920 --height 1080`, `guiScale:4` in `run/options.txt` for the shots, back to 2 afterwards), cropped 1280x560 (station screen) and 1440x920 (book): `station-screen.png`, `address-book.png`, new `address-book-lines.png` and `address-book-recipes.png`; `station-lens.png` unchanged.
+- Small fixes found while taking them: the full-batch status is now "Full batch: N of M ready" (the longer text was cut off in the screen), and "1 step" / "1 rename" in the book.
+

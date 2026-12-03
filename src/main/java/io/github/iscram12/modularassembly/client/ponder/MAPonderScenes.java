@@ -222,6 +222,11 @@ public final class MAPonderScenes {
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
         scene.idle(180);
+        scene.overlay().showText(160)
+            .text("When fewer base items are there than a batch, it sends them after a moment. The button left of the recipes makes it wait for full batches only, and Send now below it sends the rest once")
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(packager, Direction.NORTH));
+        scene.idle(170);
 
         scene.world().showSection(util.select().position(lever), Direction.DOWN);
         scene.idle(10);
@@ -305,6 +310,12 @@ public final class MAPonderScenes {
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(firstPort, Direction.SOUTH));
         scene.idle(110);
+
+        scene.overlay().showText(130)
+            .text("The book's Recipes tab gives one step of one recipe an address of its own, like the Precision Mechanism's Cogwheel step. Other recipes with that step keep their station")
+            .attachKeyFrame()
+            .independent(40);
+        scene.idle(140);
     }
 
     /** An Incomplete Track after this many of its steps (two deploy steps, then pressing). */
@@ -491,6 +502,11 @@ public final class MAPonderScenes {
             .placeNearTarget()
             .pointAt(util.vector().blockSurface(entryPort, Direction.NORTH));
         scene.idle(180);
+        scene.overlay().showText(150)
+            .text("That counts for recipes that use two or more of the line's steps. A recipe that needs only one of them still goes to a separate station for that step")
+            .placeNearTarget()
+            .pointAt(util.vector().blockSurface(entryPort, Direction.NORTH));
+        scene.idle(160);
 
         // One item round the line: deploy, deploy, press.
         unpack(scene, entry, box("tracks", track(0)));

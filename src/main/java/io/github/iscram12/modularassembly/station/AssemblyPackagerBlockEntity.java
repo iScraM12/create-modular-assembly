@@ -766,7 +766,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         } else {
             Component name = inventory.getStackInSlot(firstSlot).getHoverName();
             setStatus((waitingFull ? Component.translatable("create_modular_assembly.start.waiting_full", total,
-                batchSize, name)
+                batchSize)
                 : filling ? Component.translatable("create_modular_assembly.start.filling", total, batchSize, name)
                 : batchSize > 1 ? Component.translatable("create_modular_assembly.start.sending_batch", total, name,
                 batchSize, firstStep)
