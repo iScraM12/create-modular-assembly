@@ -197,6 +197,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
     private final List<Expected> expected = new ArrayList<>();
     /** On a start station: how many base items go into one package. */
     private int batchSize = 1;
+    /** On a start station: never send a batch that is not full (unless {@link #sendPartial} is asked once). */
+    private boolean fullBatches;
+    /** On a start station with {@link #fullBatches}: send the next batch even if it is not full (the screen's button). */
+    private boolean sendPartial;
     private int lastStock = -1;
     private long stockChanged;
     private long lastArrival;
@@ -391,6 +395,11 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         return batchSize;
     }
 
+    /** On a start station: whether it waits for full batches instead of sending what it has after a moment. */
+    public boolean isFullBatches() {
+        return fullBatches;
+    }
+
     /**
      * Whether the station is set up and nothing holds it back: its status line is a plain grey one, not a warning
      * (not set, paused, out of base items, blocked, a setup problem). Lights the lens in the hatch; works on both sides,
@@ -411,7 +420,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (address.equals(stationAddress) && startRecipe == null) {
             return;
         }
-        configure(address, null, List.of(), batchSize);
+        configure(address, null, List.of(), batchSize, fullBatches);
     }
 
     /**
@@ -419,8 +428,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
      * address), otherwise it is a station for the given step, or unset when the step is empty.
      */
     public void configure(String station, @Nullable ResourceLocation start, List<String> newStartChoices,
-                          int newBatchSize) {
+                          int newBatchSize, boolean newFullBatches) {
         String previousStation = effectiveStation();
+        fullBatches = start != null && newFullBatches;
+        sendPartial = false;
         startRecipe = start;
         startChoices = start != null ? List.copyOf(newStartChoices) : List.of();
         batchSize = Math.max(1, Math.min(MAX_BATCH, newBatchSize));
@@ -694,10 +705,18 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             .orElse(null);
     }
 
+    /** The screen's "send now" button: a start station waiting for a full batch sends what it has once. */
+    public void requestPartialBatch() {
+        if (startRecipe != null) {
+            sendPartial = true;
+        }
+    }
+
     /**
      * Sends base items to the recipe's first step, a batch of {@link #batchSize} per package, about one package a
      * second, while there are base items in the storage behind it. When fewer are there than a batch, it waits until
-     * the storage stops filling up for a moment and then sends what it has. A redstone signal pauses it.
+     * the storage stops filling up for a moment and then sends what it has; with {@link #fullBatches} it waits until
+     * the batch is full, or until {@link #requestPartialBatch} asks once. A redstone signal pauses it.
      */
     private void start(boolean idle) {
         SequencedAssemblyRecipe recipe = startRecipeValue(level);
@@ -730,8 +749,14 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
             stockChanged = now;
         }
         int amount = Math.min(batchSize, total);
-        // A batch that is not full yet waits while the storage still fills up.
-        boolean filling = amount > 0 && amount < batchSize && now - stockChanged < PARTIAL_BATCH_WAIT;
+        if (total == 0) {
+            sendPartial = false;
+        }
+        // A batch that is not full yet waits while the storage still fills up (or, for full batches only, until it
+        // is full or the screen's button asks for it once).
+        boolean partial = amount > 0 && amount < batchSize;
+        boolean waitingFull = partial && fullBatches && !sendPartial;
+        boolean filling = waitingFull || partial && !fullBatches && now - stockChanged < PARTIAL_BATCH_WAIT;
         boolean paused = getBlockState().getValue(PackagerBlock.POWERED);
         if (paused) {
             setStatus(Component.translatable("create_modular_assembly.start.paused").withStyle(ChatFormatting.GOLD));
@@ -740,7 +765,9 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
                 .withStyle(ChatFormatting.GOLD));
         } else {
             Component name = inventory.getStackInSlot(firstSlot).getHoverName();
-            setStatus((filling ? Component.translatable("create_modular_assembly.start.filling", total, batchSize, name)
+            setStatus((waitingFull ? Component.translatable("create_modular_assembly.start.waiting_full", total,
+                batchSize, name)
+                : filling ? Component.translatable("create_modular_assembly.start.filling", total, batchSize, name)
                 : batchSize > 1 ? Component.translatable("create_modular_assembly.start.sending_batch", total, name,
                 batchSize, firstStep)
                 : Component.translatable("create_modular_assembly.start.sending", total, name, firstStep))
@@ -760,6 +787,7 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         items = takeBase(inventory, base, amount, false);
         lastStock = total - count(items);
         stockChanged = now;
+        sendPartial = false;
         send(items, address, startChoices, "Start " + startRecipe);
     }
 
@@ -1615,6 +1643,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         if (startRecipe != null) {
             tooltip.add(Component.literal(INDENT).append(Component.translatable(
                 "create_modular_assembly.goggles.batch", batchSize).withStyle(ChatFormatting.GRAY)));
+            if (fullBatches && batchSize > 1) {
+                tooltip.add(Component.literal(INDENT).append(Component.translatable(
+                    "create_modular_assembly.goggles.full_batches").withStyle(ChatFormatting.GRAY)));
+            }
         }
         if (!lastSentAddress.isEmpty()) {
             tooltip.add(Component.literal(INDENT).append(Component.translatable(
@@ -1660,6 +1692,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         lastRecipe = tag.contains("LastRecipe") ? ResourceLocation.tryParse(tag.getString("LastRecipe")) : null;
         startChoices = readStrings(tag.getList("StartChoices", Tag.TAG_STRING));
         batchSize = tag.contains("BatchSize") ? Math.max(1, Math.min(MAX_BATCH, tag.getInt("BatchSize"))) : 1;
+        fullBatches = tag.getBoolean("FullBatches");
+        if (!clientPacket) {
+            sendPartial = tag.getBoolean("SendPartial");
+        }
         if (!clientPacket) {
             choices = readStrings(tag.getList("Choices", Tag.TAG_STRING));
             queue.deserializeNBT(registries, tag.getCompound("Queue"));
@@ -1745,6 +1781,12 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         }
         if (batchSize != 1) {
             tag.putInt("BatchSize", batchSize);
+        }
+        if (fullBatches) {
+            tag.putBoolean("FullBatches", true);
+        }
+        if (!clientPacket && sendPartial) {
+            tag.putBoolean("SendPartial", true);
         }
         if (!clientPacket && !choices.isEmpty()) {
             tag.put("Choices", writeStrings(choices));

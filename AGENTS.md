@@ -187,7 +187,7 @@ Kept out of the next version on purpose: Marc wants fewer features per release s
   - ~~Nicer tag names~~: dropped by Marc 2026-12-02.
   - **Per-recipe keys in the Address Book:** rename one step of one recipe (`create:precision_mechanism#2`) instead of every step with that address, so two recipes sharing a step can go to different stations.
   - **KubeJS binding for the route event:** let KubeJS scripts read and change a package's address (`api/AssemblyRouteEvent`), as an optional integration.
-  - **Start stations always wait for a full batch** (Marc, 2026-12-03, after KubeJS): an option so a start station never sends a partial batch.
+  - **Start stations always wait for a full batch** (Marc, 2026-12-03, after KubeJS): done in 0.12.3, see "Full batches only" below.
 - **Not planned:** the Postbox convenience (a Postbox on an Assembly Packager that names itself and passes packages both ways). Marc does not need it; it is GitHub issue #1 (label enhancement) and will be picked up when someone asks for it.
 
 ### Per-recipe addresses (0.12.0, passed 2026-12-03; Marc, 2026-12-02: a Recipes tab in the book)
@@ -210,3 +210,11 @@ Kept out of the next version on purpose: Marc wants fewer features per release s
 ## Milestones
 
 M0 repo and build · M1 step reading and automatic names (`/modularassembly next`) · M2 working station (passed 2026-12-01: Precision Mechanisms through three Deployer stations with 0.3.2, the Engine Assembly through the cutting and press stations with 0.3.3; 0.3.4 fixes Frogport naming) · M3 playable (passed 2026-12-01 with 0.4.1: start station, screen, goggles, recipe, brass frame) · M4 hooks (passed 2026-12-01 with 0.5.1: datapack step types, Java API, route event, Address Book; gate: a Printer step named and routed by a datapack file alone, with the progress repair for EI's Printer; bug report filed with EI by Marc) · design pass (passed 2026-12-01 with 0.6.1: hatch lens, brass side panels, own screens, lamps while running, book additions and book look, nugget choice, server step names on clients) · M5 ships, trains, release (trains and ships passed 2026-12-01; 0.9.0 beta released on GitHub and submitted to CurseForge the same day) · next version (0.10.0 on GitHub 2026-12-02: batch mode, JEI, Ponder) · line stations (part 1 passed with 0.11.0, part 2 with 0.11.1; part 3 with 0.11.2; Ponder scenes; released as 0.11.0 on 2026-12-02).
+
+## Full batches only (0.12.3; Marc, 2026-12-03)
+
+- **Decisions:** a toggle in the start station screen, off by default (off keeps the `PARTIAL_BATCH_WAIT` behaviour); leftovers leave through a **Send now** button (a redstone pulse was dropped because redstone already pauses start stations, so a Threshold Switch turning on would look like a pulse); status text only, no lamp pattern.
+- **Packager:** `FullBatches` (saved, synced) and `SendPartial` (server only, saved so a smoke test can set it; cleared on every send, when the storage is empty, and by `configure`). In `start()`, a part batch waits while `fullBatches && !sendPartial`, status `start.waiting_full` (grey, so the station counts as running). Goggles add "Sends full batches only".
+- **Screen:** two Create `IconButton`s left of the grid (`x + 5`, rows `GRID_Y` and `GRID_Y + SLOT + 2`), visible in start mode: the toggle (`I_PARTIAL_REQUESTS` / `I_FULL_REQUESTS`, green when on) and Send now (`I_SEND_ONLY`, only while the toggle is on). Send now sends `ConfigurePackagerPayload` at once with `sendNow = true`, so the screen's other choices apply first. The payload has seven fields, so its `StreamCodec` is written out by hand (`composite` takes at most six).
+- Smoke test `tools/smoke/m14-full-batch.txt`; checked in the dev client (buttons, tooltips, Send now, toggling off).
+

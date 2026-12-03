@@ -111,11 +111,15 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     private List<String> chosen;
     /** How many base items a start station sends per package. */
     private int batchSize;
+    /** Whether a start station waits for full batches (the button left of the grid). */
+    private boolean fullBatches;
     private boolean startMode;
     private int scrollRow;
 
     private IconButton stationButton;
     private IconButton startButton;
+    private IconButton fullButton;
+    private IconButton sendNowButton;
     /** A short message in place of the status line, after an item was dropped from JEI; shown until this time. */
     private Component notice = Component.empty();
     private long noticeUntil;
@@ -128,6 +132,7 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         this.start = be.getStartRecipe();
         this.chosen = new ArrayList<>(be.getStartChoices());
         this.batchSize = be.getBatchSize();
+        this.fullBatches = be.isFullBatches();
         this.startMode = start != null;
     }
 
@@ -154,6 +159,20 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         startButton.getToolTip().add(hint("create_modular_assembly.screen.mode_start_hint"));
         addRenderableWidget(startButton);
 
+        // Left of the grid, as the batch size button is right of it: full batches only, and send the rest now.
+        fullButton = new IconButton(x + 5, y + GRID_Y, AllIcons.I_PARTIAL_REQUESTS);
+        fullButton.withCallback(() -> {
+            fullBatches = !fullBatches;
+            updateBatchButtons();
+        });
+        addRenderableWidget(fullButton);
+
+        sendNowButton = new IconButton(x + 5, y + GRID_Y + SLOT + 2, AllIcons.I_SEND_ONLY);
+        sendNowButton.withCallback(this::sendNow);
+        sendNowButton.setToolTip(Component.translatable("create_modular_assembly.screen.send_now"));
+        sendNowButton.getToolTip().add(hint("create_modular_assembly.screen.send_now_hint"));
+        addRenderableWidget(sendNowButton);
+
         IconButton confirmButton = new IconButton(x + background.getWidth() - 33, buttonY, AllIcons.I_CONFIRM);
         confirmButton.withCallback(this::onClose);
         addRenderableWidget(confirmButton);
@@ -170,6 +189,28 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         scrollRow = 0;
         stationButton.green = !start;
         startButton.green = start;
+        updateBatchButtons();
+    }
+
+    private void updateBatchButtons() {
+        fullButton.visible = startMode;
+        fullButton.setIcon(fullBatches ? AllIcons.I_FULL_REQUESTS : AllIcons.I_PARTIAL_REQUESTS);
+        fullButton.green = fullBatches;
+        fullButton.getToolTip().clear();
+        String key = fullBatches ? "create_modular_assembly.screen.full_batches_on"
+            : "create_modular_assembly.screen.full_batches_off";
+        fullButton.getToolTip().add(Component.translatable(key));
+        fullButton.getToolTip().add(hint(key + "_hint"));
+        sendNowButton.visible = startMode && fullBatches;
+    }
+
+    /** Applies the screen's choice now and asks the start station to send the base items it has, batch full or not. */
+    private void sendNow() {
+        if (start == null) {
+            return;
+        }
+        PacketDistributor.sendToServer(new ConfigurePackagerPayload(be.getBlockPos(), "", Optional.of(start),
+            List.copyOf(chosen), batchSize, fullBatches, true));
     }
 
     // Entries
@@ -631,9 +672,10 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     @Override
     public void removed() {
         if (!Objects.equals(station, be.getStationAddress()) || !Objects.equals(start, be.getStartRecipe())
-            || !chosen.equals(be.getStartChoices()) || batchSize != be.getBatchSize()) {
+            || !chosen.equals(be.getStartChoices()) || batchSize != be.getBatchSize()
+            || fullBatches != be.isFullBatches()) {
             PacketDistributor.sendToServer(new ConfigurePackagerPayload(be.getBlockPos(), start != null ? "" : station,
-                Optional.ofNullable(start), List.copyOf(chosen), batchSize));
+                Optional.ofNullable(start), List.copyOf(chosen), batchSize, fullBatches, false));
         }
         super.removed();
     }

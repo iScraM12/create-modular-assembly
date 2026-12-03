@@ -1,0 +1,45 @@
+// Full batches only (0.12.3), run against ./gradlew runServer with RCON on (see AGENTS.md).
+// Written with the help of Claude, an AI assistant by Anthropic.
+forceload add 112 -16 130 16
+fill 112 198 -2 130 203 2 minecraft:air
+// 1. Batches of 3 with FullBatches: one package of 3, then the last 2 wait (well past the usual 5 seconds).
+setblock 114 200 0 minecraft:chest
+item replace block 114 200 0 container.0 with create:golden_sheet 5
+setblock 115 200 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 115 200 0 {StartRecipe:"create:sequenced_assembly/precision_mechanism",BatchSize:3,FullBatches:1b}
+#wait 2
+// expect a package of 3 Golden Sheets
+data get block 115 200 0 HeldBox.components."create:package_contents"[0].item.count
+data remove block 115 200 0 HeldBox
+#wait 8
+// expect no package, 2 Golden Sheets still in the chest
+data get block 115 200 0 HeldBox
+data get block 114 200 0 Items[0].count
+// 2. One more sheet makes the batch full: it leaves at once.
+item replace block 114 200 0 container.0 with create:golden_sheet 3
+#wait 2
+// expect a package of 3 Golden Sheets, the chest empty
+data get block 115 200 0 HeldBox.components."create:package_contents"[0].item.count
+data get block 114 200 0 Items
+data remove block 115 200 0 HeldBox
+// 3. "Send now" (the screen's button) sends a part batch once; the next part batch waits again.
+item replace block 114 200 0 container.0 with create:golden_sheet 4
+#wait 2
+data remove block 115 200 0 HeldBox
+#wait 2
+// expect no package (1 left, waiting)
+data get block 115 200 0 HeldBox
+data merge block 115 200 0 {SendPartial:1b}
+#wait 2
+// expect a package of 1 Golden Sheet
+data get block 115 200 0 HeldBox.components."create:package_contents"[0].item.count
+data remove block 115 200 0 HeldBox
+item replace block 114 200 0 container.0 with create:golden_sheet 2
+#wait 8
+// expect no package (2 of 3, waiting again)
+data get block 115 200 0 HeldBox
+// 4. Without FullBatches the old behaviour stays: the 2 leave after a moment.
+data merge block 115 200 0 {FullBatches:0b}
+#wait 8
+// expect a package of 2 Golden Sheets
+data get block 115 200 0 HeldBox.components."create:package_contents"[0].item.count

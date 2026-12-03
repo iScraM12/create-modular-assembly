@@ -3,6 +3,7 @@
 ## 0.12.0 (in development)
 
 - **Per-recipe addresses:** the Address Book's new Recipes tab gives one step of one recipe an address of its own; stations can serve it (click with the step's item, or pick it in the screen).
+- **Full batches only:** a start station can wait until its storage holds a whole batch instead of sending what it has after a moment (button left of the recipe list); **Send now** sends a part batch once.
 - **Lines take only their own recipes:** a line now takes a step only for recipes that use at least two of its steps. Other recipes keep the plain step address, so a separate station for that step with the same book keeps its own address (before, a press station linked to a book whose line had a press got the line's name).
 - **KubeJS integration (optional):** `ModularAssemblyEvents.route` (change or cancel a package's address), `ModularAssemblyEvents.stepTypes` (name steps from scripts) and `ModularAssembly` helpers to look up addresses. Example in `docs/kubejs-example.js`.
 
