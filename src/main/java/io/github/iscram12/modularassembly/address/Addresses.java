@@ -49,7 +49,7 @@ public final class Addresses {
 
     /**
      * An Address Book's version of the automatic scheme. A step that belongs to one of the book's lines goes to the
-     * line's name. A step renamed on its own keeps its new name; otherwise a
+     * line's name, for recipes that use at least two of the line's steps. A step renamed on its own keeps its new name; otherwise a
      * renamed step word ({@code deploy -> dep}) changes every step of that type, and the book's prefix and suffix go
      * around it. Step addresses are fitted into 25 characters again afterwards. Output and scrap follow the book's
      * patterns (or the server's) and also get the prefix and suffix; so does the book's default address.
@@ -69,7 +69,27 @@ public final class Addresses {
                     return Tokens.fit(own);
                 }
             }
-            return stepAddress(key);
+            String automatic = AUTOMATIC.stepAddress(key);
+            BookTable.Line line = table.lineFor(automatic);
+            if (line != null && recipe != null && usesTwoSteps(line, recipe)) {
+                return Tokens.fit(line.name());
+            }
+            return fromAutomatic(automatic);
+        }
+
+        /**
+         * Whether the recipe uses at least two of the line's steps: only then does the line take its steps for that
+         * recipe. A recipe that needs just one of them (a press step, say) goes to that step's own station.
+         */
+        private static boolean usesTwoSteps(BookTable.Line line, net.minecraft.resources.ResourceLocation recipe) {
+            int used = 0;
+            for (java.util.List<String> choices : io.github.iscram12.modularassembly.naming.StepNameTable
+                .automaticSteps(recipe)) {
+                if (choices.stream().anyMatch(line.steps()::contains) && ++used >= 2) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         @Override
@@ -79,10 +99,7 @@ public final class Addresses {
                 String own = table.recipeRenames().get(automaticStepAddress);
                 return own != null && !own.isBlank() ? Tokens.fit(own) : automaticStepAddress;
             }
-            BookTable.Line line = table.lineFor(automaticStepAddress);
-            if (line != null) {
-                return Tokens.fit(line.name());
-            }
+            // Lines are not applied here: whether a line takes a step depends on the recipe (stepAddress with a recipe).
             String renamed = table.renames().get(automaticStepAddress);
             if (renamed != null && !renamed.isBlank()) {
                 return Tokens.fit(renamed);

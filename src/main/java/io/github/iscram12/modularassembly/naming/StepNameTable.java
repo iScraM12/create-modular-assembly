@@ -53,6 +53,9 @@ public final class StepNameTable {
             Entry.STREAM_CODEC.apply(ByteBufCodecs.list()).apply(ByteBufCodecs.list()));
 
     private static volatile Map<ResourceLocation, List<List<Entry>>> client = Map.of();
+    /** The server's own table, kept for address lookups (lines); rebuilt on every datapack sync. */
+    @Nullable
+    private static volatile Map<ResourceLocation, List<List<Entry>>> server;
 
     private StepNameTable() {
     }
@@ -77,6 +80,41 @@ public final class StepNameTable {
             table.put(holder.id(), List.copyOf(steps));
         }
         return table;
+    }
+
+    /** Called whenever the server builds the table for its clients (login, /reload). */
+    public static void setServer(Map<ResourceLocation, List<List<Entry>>> table) {
+        server = Map.copyOf(table);
+    }
+
+    /**
+     * The automatic addresses of every choice of each step of a recipe, by step position; empty if unknown. Uses the
+     * server's table where a server runs in this game (dedicated, or the integrated one in singleplayer), otherwise
+     * the table the server sent.
+     */
+    public static List<List<String>> automaticSteps(ResourceLocation recipe) {
+        Map<ResourceLocation, List<List<Entry>>> table = server;
+        if (table == null) {
+            net.minecraft.server.MinecraftServer running = net.neoforged.neoforge.server.ServerLifecycleHooks
+                .getCurrentServer();
+            if (running != null) {
+                table = build(running.getRecipeManager());
+                server = table;
+            } else {
+                table = client;
+            }
+        }
+        List<List<Entry>> steps = table.get(recipe);
+        if (steps == null) {
+            return List.of();
+        }
+        List<List<String>> addresses = new ArrayList<>();
+        for (List<Entry> choices : steps) {
+            addresses.add(choices.stream()
+                .map(entry -> io.github.iscram12.modularassembly.address.Addresses.AUTOMATIC.stepAddress(entry.key()))
+                .toList());
+        }
+        return addresses;
     }
 
     public static void setClient(Map<ResourceLocation, List<List<Entry>>> table) {

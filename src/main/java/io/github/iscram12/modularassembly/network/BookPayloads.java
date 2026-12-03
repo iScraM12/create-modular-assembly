@@ -194,7 +194,9 @@ public final class BookPayloads {
     public static void onDatapackSync(OnDatapackSyncEvent event) {
         MinecraftServer server = event.getPlayerList().getServer();
         SyncStepTypes stepTypes = new SyncStepTypes(new ArrayList<>(StepTypes.all().values()));
-        SyncStepNames stepNames = new SyncStepNames(StepNameTable.build(server.getRecipeManager()));
+        Map<ResourceLocation, List<List<StepNameTable.Entry>>> names = StepNameTable.build(server.getRecipeManager());
+        StepNameTable.setServer(names);
+        SyncStepNames stepNames = new SyncStepNames(names);
         SyncBooks books = new SyncBooks(AddressBooks.get(server).tables(), true);
         event.getRelevantPlayers().forEach(player -> {
             PacketDistributor.sendToPlayer(player, stepTypes);

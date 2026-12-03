@@ -971,9 +971,10 @@ public class AssemblyPackagerBlockEntity extends PackagerBlockEntity implements 
         java.util.Collections.reverse(known);
         Route route = StationRouter.route(recipes, level.registryAccess(), role, known, stack);
         if (retryStep != null && !retryStep.isEmpty()) {
-            // A base item has no progress to route by; send it straight back to the step it missed.
-            route = new Route(Action.SEND, resolver().fromAutomatic(retryStep), route.recipe(),
-                AssemblyRouteEvent.Kind.STEP);
+            // A base item has no progress to route by; send it straight back to the line whose step it missed.
+            BookTable.Line line = exitLine();
+            route = new Route(Action.SEND, line != null ? io.github.iscram12.modularassembly.naming.Tokens.fit(line.name())
+                : resolver().fromAutomatic(retryStep), route.recipe(), AssemblyRouteEvent.Kind.STEP);
         }
         if (route.action() != Action.SEND || route.address() == null) {
             if (!simulate) {
