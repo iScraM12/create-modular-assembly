@@ -5,6 +5,8 @@
 Instead of one long belt per recipe, every step gets its own station. An **Assembly Packager** at each station reads which step an unfinished item needs next, packs it and addresses the package to the station that does that step. Create's Frogports, chain conveyors and train Postboxes carry it there. One Cogwheel station can serve every recipe with a "deploy a Cogwheel" step, stations can sit in different buildings, on trains or on airships, and you can rearrange them at any time.
 
 > **Beta:** it has been tested in a large modpack, but please back up your world and report problems on [GitHub](https://github.com/iScraM12/create-modular-assembly/issues).
+>
+> **Feedback is welcome:** bug reports, ideas, questions, or just how you use it. Open an [issue on GitHub](https://github.com/iScraM12/create-modular-assembly/issues); every report helps shape the next version.
 
 ## How a station works
 
