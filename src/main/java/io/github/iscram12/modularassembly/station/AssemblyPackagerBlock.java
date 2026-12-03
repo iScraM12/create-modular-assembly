@@ -100,7 +100,14 @@ public class AssemblyPackagerBlock extends PackagerBlock {
     }
 
     private static void assign(AssemblyPackagerBlockEntity be, ItemStack held, Player player) {
-        List<String> candidates = StationAssignment.candidates(be.getLevel().getRecipeManager(), held);
+        List<String> candidates = new java.util.ArrayList<>(
+            StationAssignment.candidates(be.getLevel().getRecipeManager(), held));
+        // Steps the linked book gives an address of their own, for one recipe, come after the plain steps.
+        io.github.iscram12.modularassembly.book.BookTable book = be.bookTable();
+        if (book != null) {
+            candidates.addAll(StationAssignment.recipeKeys(be.getLevel().getRecipeManager(), held,
+                book.recipeRenames().keySet()));
+        }
         if (candidates.isEmpty()) {
             player.displayClientMessage(Component.translatable("create_modular_assembly.station.no_step",
                 held.getHoverName()).withStyle(ChatFormatting.RED), true);
@@ -111,7 +118,7 @@ public class AssemblyPackagerBlock extends PackagerBlock {
         int index = (current + 1) % candidates.size();
         String address = candidates.get(index);
         be.setStationAddress(address);
-        Component shown = Component.literal(be.resolver().fromAutomatic(address)).withStyle(ChatFormatting.GOLD);
+        Component shown = Component.literal(be.effectiveStation()).withStyle(ChatFormatting.GOLD);
         player.displayClientMessage(candidates.size() == 1
             ? Component.translatable("create_modular_assembly.station.set", shown)
             : Component.translatable("create_modular_assembly.station.set_choice", shown, index + 1, candidates.size()),

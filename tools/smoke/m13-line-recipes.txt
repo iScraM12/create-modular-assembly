@@ -1,0 +1,41 @@
+// Lines take their steps only for recipes that use two or more of them (0.12.2), run against ./gradlew runServer
+// with RCON on (see AGENTS.md).
+// Written with the help of Claude, an AI assistant by Anthropic.
+forceload add 16 -16 110 16
+fill 88 218 -2 104 224 2 minecraft:air
+modularassembly book 00000000-0000-0000-0000-00000000dddd line remove line1
+modularassembly book 00000000-0000-0000-0000-00000000dddd line add line1
+modularassembly book 00000000-0000-0000-0000-00000000dddd line step line1 press
+modularassembly book 00000000-0000-0000-0000-00000000dddd line step line1 "deploy/cogwheel"
+// 1. A Precision Mechanism needs only deploy/cogwheel of line1 (no press): its Cogwheel step goes to the plain address.
+setblock 89 220 0 create:depot
+setblock 90 220 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 90 220 0 {StationAddress:"deploy/large_cogwheel",Book:[I;0,0,0,56797]}
+data merge block 89 220 0 {HeldItem:{Item:{id:"create:incomplete_precision_mechanism",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/precision_mechanism",step:3,progress:0.2}}}}}
+#wait 3
+// expect a package addressed deploy/cogwheel
+data get block 90 220 0 HeldBox
+// 2. A Sturdy Sheet presses twice, so it uses two of line1's step slots: its press step goes to line1.
+setblock 93 220 0 create:depot
+setblock 94 220 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 94 220 0 {StationAddress:"fill/lava",Book:[I;0,0,0,56797]}
+data merge block 93 220 0 {HeldItem:{Item:{id:"create:unprocessed_obsidian_sheet",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/sturdy_sheet",step:1,progress:0.333}}}}}
+#wait 3
+// expect a package addressed line1
+data get block 94 220 0 HeldBox
+// 3. A press station with the same book keeps the address press (Marc's case in 0.12.1: its Frogport got line1).
+setblock 97 220 0 create:depot
+setblock 98 220 0 create_modular_assembly:assembly_packager[facing=east]
+setblock 98 221 0 create:package_frogport
+data merge block 98 220 0 {StationAddress:"press",Book:[I;0,0,0,56797]}
+#wait 2
+// expect AddressFilter "press"
+data get block 98 221 0 AddressFilter
+// 4. A Track (deploy nuggets, deploy nuggets, press) uses only press of line1: its press step goes to the press station.
+setblock 101 220 0 create:depot
+setblock 102 220 0 create_modular_assembly:assembly_packager[facing=east]
+data merge block 102 220 0 {StationAddress:"deploy/nuggets_iron",Book:[I;0,0,0,56797]}
+data merge block 101 220 0 {HeldItem:{Item:{id:"create:incomplete_track",count:1,components:{"create:sequenced_assembly":{id:"create:sequenced_assembly/track",step:2,progress:0.66}}}}}
+#wait 3
+// expect a package addressed press
+data get block 102 220 0 HeldBox

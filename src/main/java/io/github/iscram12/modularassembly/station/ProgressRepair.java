@@ -86,7 +86,7 @@ final class ProgressRepair {
         }
         int counter = progress != null ? progress.step() : 0;
         SequencedRecipe<?> step = recipe.getSequence().get(counter % recipe.getSequence().size());
-        if (!StationRouter.doesHere(role, step)) {
+        if (!StationRouter.doesHere(role, placed.recipe(), counter % recipe.getSequence().size(), step)) {
             return null;
         }
         ItemStack result = createResult(level, placed, step);

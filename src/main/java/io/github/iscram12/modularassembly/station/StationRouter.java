@@ -95,8 +95,8 @@ public final class StationRouter {
         Optional<AssemblyStep> next = StepReader.next(recipes, stack);
         if (next.isPresent()) {
             AssemblyStep step = next.get();
-            String address = stepAddress(role, step.next());
-            boolean stay = !role.exit() && doesHere(role, step.next());
+            String address = stepAddress(role, step);
+            boolean stay = !role.exit() && doesHere(role, step);
             return new Route(stay ? Action.STAY : Action.SEND, address, step.recipeId(), AssemblyRouteEvent.Kind.STEP);
         }
         if (stack.has(AllDataComponents.SEQUENCED_ASSEMBLY)) {
@@ -106,8 +106,8 @@ public final class StationRouter {
 
         if (!role.exit()) {
             for (AssemblyStep first : StepReader.firstSteps(recipes, stack)) {
-                if (doesHere(role, first.next())) {
-                    return new Route(Action.STAY, stepAddress(role, first.next()), null, null);
+                if (doesHere(role, first)) {
+                    return new Route(Action.STAY, stepAddress(role, first), null, null);
                 }
             }
         }
@@ -133,7 +133,7 @@ public final class StationRouter {
             if (recipe.getSequence().isEmpty() || !ItemStack.isSameItem(recipe.getResultItem(registries), stack)) {
                 continue;
             }
-            if (doesHere(role, recipe.getSequence().getLast())) {
+            if (doesHere(role, holder.id(), recipe.getSequence().size() - 1, recipe.getSequence().getLast())) {
                 String word = TokenIndex.item(BuiltInRegistries.ITEM.getKey(stack.getItem()));
                 return new Route(Action.SEND, resolver.outputAddress(word), null, AssemblyRouteEvent.Kind.OUTPUT);
             }
@@ -178,9 +178,13 @@ public final class StationRouter {
         return StepNamers.name(step);
     }
 
-    /** The address a step is sent to, for the item in front of this packager. */
-    public static String stepAddress(Role role, SequencedRecipe<?> step) {
-        return role.resolver().stepAddress(pick(step, role.choices()));
+    /** The address a step is sent to, for the item in front of this packager (with the recipe's own address, if any). */
+    public static String stepAddress(Role role, AssemblyStep step) {
+        return role.resolver().stepAddress(pick(step.next(), role.choices()), step.recipeId(), step.indexInLoop());
+    }
+
+    public static boolean doesHere(Role role, AssemblyStep step) {
+        return doesHere(role, step.recipeId(), step.indexInLoop(), step.next());
     }
 
     /**
@@ -188,12 +192,12 @@ public final class StationRouter {
      * or, when nothing was picked for this step, any of its choices is (a zinc-nugget station also takes a Track item
      * put down by hand).
      */
-    public static boolean doesHere(Role role, SequencedRecipe<?> step) {
+    public static boolean doesHere(Role role, ResourceLocation recipe, int index, SequencedRecipe<?> step) {
         List<StepNamers.Choice> all = StepNamers.choices(step);
         boolean picked = all.stream().anyMatch(choice -> choice.pickedIn(role.choices()));
         for (StepNamers.Choice choice : all) {
             if ((!picked || choice.pickedIn(role.choices()))
-                && role.addresses().contains(role.resolver().stepAddress(choice.key()))) {
+                && role.addresses().contains(role.resolver().stepAddress(choice.key(), recipe, index))) {
                 return true;
             }
         }
@@ -212,7 +216,7 @@ public final class StationRouter {
             return next.get().recipeId();
         }
         for (AssemblyStep first : StepReader.firstSteps(recipes, stack)) {
-            if (doesHere(role, first.next())) {
+            if (doesHere(role, first)) {
                 return first.recipeId();
             }
         }

@@ -10,6 +10,15 @@ import io.github.iscram12.modularassembly.naming.StepKey;
 public interface AddressResolver {
     String stepAddress(StepKey key);
 
+    /**
+     * The address of one step of one recipe ({@code index} counted from 0 in the recipe's sequence). An Address Book
+     * can give a single recipe's step its own address ({@link RecipeKeys}); otherwise the step's normal address.
+     */
+    default String stepAddress(StepKey key, @org.jetbrains.annotations.Nullable net.minecraft.resources.ResourceLocation recipe,
+                               int index) {
+        return stepAddress(key);
+    }
+
     String outputAddress(String itemWord);
 
     String scrapAddress(String itemWord);

@@ -24,6 +24,7 @@ repositories {
     maven { url = 'https://maven.createmod.net' } // Create, Ponder, Flywheel
     maven { url = 'https://maven.ithundxr.dev/snapshots' } // Registrate
     maven { url = 'https://maven.blamejared.com' } // JEI
+    maven { url = 'https://maven.latvian.dev/releases' } // KubeJS, Rhino
 }
 
 neoForge {
@@ -67,6 +68,11 @@ dependencies {
     compileOnly("mezz.jei:jei-${minecraft_version}-common-api:${jei_version}")
     compileOnly("mezz.jei:jei-${minecraft_version}-neoforge-api:${jei_version}")
     localRuntime("mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}")
+    // KubeJS integration: optional, only loaded by KubeJS through kubejs.plugins.txt.
+    compileOnly("dev.latvian.mods:kubejs-neoforge:${kubejs_version}") { transitive = false }
+    compileOnly("dev.latvian.mods:rhino:${rhino_version}") { transitive = false }
+    localRuntime("dev.latvian.mods:kubejs-neoforge:${kubejs_version}") { transitive = false }
+    localRuntime("dev.latvian.mods:rhino:${rhino_version}") { transitive = false }
 
     // Unit tests cover the plain Java parts (address words); they need no game.
     testImplementation(platform('org.junit:junit-bom:5.11.4'))

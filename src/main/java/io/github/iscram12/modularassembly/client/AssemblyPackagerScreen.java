@@ -11,6 +11,8 @@ import com.simibubi.create.foundation.gui.widget.IconButton;
 import io.github.iscram12.modularassembly.ModularAssembly;
 import io.github.iscram12.modularassembly.address.AddressResolver;
 import io.github.iscram12.modularassembly.address.Addresses;
+import io.github.iscram12.modularassembly.address.RecipeKeys;
+import io.github.iscram12.modularassembly.book.BookTable;
 import io.github.iscram12.modularassembly.naming.StepNameTable;
 import io.github.iscram12.modularassembly.naming.StepNamers;
 import io.github.iscram12.modularassembly.naming.StepTypes;
@@ -109,11 +111,15 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     private List<String> chosen;
     /** How many base items a start station sends per package. */
     private int batchSize;
+    /** Whether a start station waits for full batches (the button left of the grid). */
+    private boolean fullBatches;
     private boolean startMode;
     private int scrollRow;
 
     private IconButton stationButton;
     private IconButton startButton;
+    private IconButton fullButton;
+    private IconButton sendNowButton;
     /** A short message in place of the status line, after an item was dropped from JEI; shown until this time. */
     private Component notice = Component.empty();
     private long noticeUntil;
@@ -126,6 +132,7 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         this.start = be.getStartRecipe();
         this.chosen = new ArrayList<>(be.getStartChoices());
         this.batchSize = be.getBatchSize();
+        this.fullBatches = be.isFullBatches();
         this.startMode = start != null;
     }
 
@@ -152,6 +159,20 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         startButton.getToolTip().add(hint("create_modular_assembly.screen.mode_start_hint"));
         addRenderableWidget(startButton);
 
+        // Left of the grid, as the batch size button is right of it: full batches only, and send the rest now.
+        fullButton = new IconButton(x + 5, y + GRID_Y, AllIcons.I_PARTIAL_REQUESTS);
+        fullButton.withCallback(() -> {
+            fullBatches = !fullBatches;
+            updateBatchButtons();
+        });
+        addRenderableWidget(fullButton);
+
+        sendNowButton = new IconButton(x + 5, y + GRID_Y + SLOT + 2, AllIcons.I_SEND_ONLY);
+        sendNowButton.withCallback(this::sendNow);
+        sendNowButton.setToolTip(Component.translatable("create_modular_assembly.screen.send_now"));
+        sendNowButton.getToolTip().add(hint("create_modular_assembly.screen.send_now_hint"));
+        addRenderableWidget(sendNowButton);
+
         IconButton confirmButton = new IconButton(x + background.getWidth() - 33, buttonY, AllIcons.I_CONFIRM);
         confirmButton.withCallback(this::onClose);
         addRenderableWidget(confirmButton);
@@ -168,6 +189,28 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
         scrollRow = 0;
         stationButton.green = !start;
         startButton.green = start;
+        updateBatchButtons();
+    }
+
+    private void updateBatchButtons() {
+        fullButton.visible = startMode;
+        fullButton.setIcon(fullBatches ? AllIcons.I_FULL_REQUESTS : AllIcons.I_PARTIAL_REQUESTS);
+        fullButton.green = fullBatches;
+        fullButton.getToolTip().clear();
+        String key = fullBatches ? "create_modular_assembly.screen.full_batches_on"
+            : "create_modular_assembly.screen.full_batches_off";
+        fullButton.getToolTip().add(Component.translatable(key));
+        fullButton.getToolTip().add(hint(key + "_hint"));
+        sendNowButton.visible = startMode && fullBatches;
+    }
+
+    /** Applies the screen's choice now and asks the start station to send the base items it has, batch full or not. */
+    private void sendNow() {
+        if (start == null) {
+            return;
+        }
+        PacketDistributor.sendToServer(new ConfigurePackagerPayload(be.getBlockPos(), "", Optional.of(start),
+            List.copyOf(chosen), batchSize, fullBatches, true));
     }
 
     // Entries
@@ -186,6 +229,9 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
 
         Map<String, ItemStack> stepIcons = new TreeMap<>();
         Map<String, Set<String>> stepUsers = new TreeMap<>();
+        // For the book's per-recipe addresses: each key's step (its first choice's automatic address) and recipe.
+        Map<String, String> keySteps = new java.util.HashMap<>();
+        Map<String, String> keyRecipes = new java.util.HashMap<>();
         for (RecipeHolder<SequencedAssemblyRecipe> holder : StepReader.all(recipeManager)) {
             SequencedAssemblyRecipe recipe = holder.value();
             ItemStack result = recipe.getResultItem(registries);
@@ -203,6 +249,8 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
                     stepIcons.computeIfAbsent(automatic, a -> !icon.isEmpty() ? icon
                         : stepIcon(step, choice.key().ingredient() == null));
                     stepUsers.computeIfAbsent(automatic, a -> new LinkedHashSet<>()).add(result.getHoverName().getString());
+                    keySteps.putIfAbsent(RecipeKeys.key(holder.id(), index), automatic);
+                    keyRecipes.putIfAbsent(RecipeKeys.key(holder.id(), index), result.getHoverName().getString());
                 }
                 addresses.add(String.join(" | ", alternatives));
             }
@@ -224,6 +272,21 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
             tooltip.add(Component.translatable("create_modular_assembly.screen.used_by",
                 String.join(", ", stepUsers.get(step.getKey()))).withStyle(ChatFormatting.GRAY));
             steps.add(new Entry(step.getKey(), step.getValue(), tooltip));
+        }
+        BookTable book = be.bookTable();
+        if (book != null) {
+            for (Map.Entry<String, String> own : book.recipeRenames().entrySet()) {
+                String step = keySteps.get(own.getKey());
+                if (step == null) {
+                    continue;
+                }
+                List<Component> tooltip = new ArrayList<>();
+                tooltip.add(Component.literal(resolver.fromAutomatic(own.getKey()))
+                    .withStyle(Style.EMPTY.withColor(headerColor)));
+                tooltip.add(Component.translatable("create_modular_assembly.screen.recipe_own", step,
+                    keyRecipes.get(own.getKey())).withStyle(ChatFormatting.GRAY));
+                steps.add(new Entry(own.getKey(), stepIcons.getOrDefault(step, ItemStack.EMPTY), tooltip));
+            }
         }
     }
 
@@ -609,9 +672,10 @@ public class AssemblyPackagerScreen extends AbstractSimiScreen {
     @Override
     public void removed() {
         if (!Objects.equals(station, be.getStationAddress()) || !Objects.equals(start, be.getStartRecipe())
-            || !chosen.equals(be.getStartChoices()) || batchSize != be.getBatchSize()) {
+            || !chosen.equals(be.getStartChoices()) || batchSize != be.getBatchSize()
+            || fullBatches != be.isFullBatches()) {
             PacketDistributor.sendToServer(new ConfigurePackagerPayload(be.getBlockPos(), start != null ? "" : station,
-                Optional.ofNullable(start), List.copyOf(chosen), batchSize));
+                Optional.ofNullable(start), List.copyOf(chosen), batchSize, fullBatches, false));
         }
         super.removed();
     }

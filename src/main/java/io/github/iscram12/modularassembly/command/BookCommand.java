@@ -27,7 +27,7 @@ import net.minecraft.network.chat.Component;
 
 /**
  * Operator commands for Address Books, for servers and scripts and for testing without a player:
- * {@code /modularassembly book <id> show|name|prefix|suffix|rename|unrename|word|unword|line|pair}. A book's id is shown in the book's
+ * {@code /modularassembly book <id> show|name|prefix|suffix|rename|unrename|word|unword|recipe|unrecipe|line|pair}. A book's id is shown in the book's
  * tooltip with advanced tooltips (F3+H) and by {@code show}.
  */
 final class BookCommand {
@@ -73,6 +73,14 @@ final class BookCommand {
                             kept.removeIf(other -> other.name().equals(line(context)));
                             return table.withLines(kept);
                         })))))
+                .then(Commands.literal("recipe").then(Commands.argument("key", StringArgumentType.string())
+                    .then(Commands.argument("address", StringArgumentType.string())
+                        .executes(context -> edit(context, table -> table.withRecipeRenames(put(table.recipeRenames(),
+                            StringArgumentType.getString(context, "key"),
+                            StringArgumentType.getString(context, "address"))))))))
+                .then(Commands.literal("unrecipe").then(Commands.argument("key", StringArgumentType.string())
+                    .executes(context -> edit(context, table -> table.withRecipeRenames(remove(table.recipeRenames(),
+                        StringArgumentType.getString(context, "key")))))))
                 .then(Commands.literal("pair").then(Commands.argument("line", StringArgumentType.string())
                     .then(Commands.argument("entry", BlockPosArgument.blockPos())
                         .then(Commands.argument("exit", BlockPosArgument.blockPos()).executes(BookCommand::pair))))));
@@ -172,6 +180,6 @@ final class BookCommand {
         return "Address Book " + id + ": \"" + table.name() + "\", prefix \"" + table.prefix() + "\", suffix \""
             + table.suffix() + "\", renames " + table.renames() + ", words " + table.words() + ", output \""
             + table.output() + "\", scrap \"" + table.scrap() + "\", default \"" + table.unknown() + "\", lines "
-            + table.lines();
+            + table.lines() + ", recipes " + table.recipeRenames();
     }
 }

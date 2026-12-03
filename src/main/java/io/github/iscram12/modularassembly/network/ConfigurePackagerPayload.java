@@ -24,23 +24,37 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
  * Sets an Assembly Packager's role: a station for {@code station}, or a start station for {@code startRecipe} that
- * sends {@code batchSize} base items per package.
+ * sends {@code batchSize} base items per package ({@code fullBatches}: only full ones). {@code sendNow} is the screen's
+ * button that makes a start station waiting for a full batch send what it has once.
  */
 public record ConfigurePackagerPayload(BlockPos pos, String station, Optional<ResourceLocation> startRecipe,
-                                       List<String> startChoices, int batchSize) implements CustomPacketPayload {
+                                       List<String> startChoices, int batchSize, boolean fullBatches,
+                                       boolean sendNow) implements CustomPacketPayload {
 
     private static final int MAX_CHOICES = 8;
 
     public static final Type<ConfigurePackagerPayload> TYPE =
         new Type<>(ResourceLocation.fromNamespaceAndPath(ModularAssembly.MOD_ID, "configure_packager"));
 
-    public static final StreamCodec<RegistryFriendlyByteBuf, ConfigurePackagerPayload> STREAM_CODEC = StreamCodec.composite(
-        BlockPos.STREAM_CODEC, ConfigurePackagerPayload::pos,
-        ByteBufCodecs.stringUtf8(128), ConfigurePackagerPayload::station,
-        ByteBufCodecs.optional(ResourceLocation.STREAM_CODEC), ConfigurePackagerPayload::startRecipe,
-        ByteBufCodecs.stringUtf8(128).apply(ByteBufCodecs.list(MAX_CHOICES)), ConfigurePackagerPayload::startChoices,
-        ByteBufCodecs.VAR_INT, ConfigurePackagerPayload::batchSize,
-        ConfigurePackagerPayload::new);
+    private static final StreamCodec<io.netty.buffer.ByteBuf, List<String>> CHOICES_CODEC =
+        ByteBufCodecs.stringUtf8(128).apply(ByteBufCodecs.list(MAX_CHOICES));
+    private static final StreamCodec<io.netty.buffer.ByteBuf, Optional<ResourceLocation>> RECIPE_CODEC =
+        ByteBufCodecs.optional(ResourceLocation.STREAM_CODEC);
+
+    // Written out by hand: StreamCodec.composite takes at most six fields.
+    public static final StreamCodec<RegistryFriendlyByteBuf, ConfigurePackagerPayload> STREAM_CODEC = StreamCodec.of(
+        (buf, payload) -> {
+            BlockPos.STREAM_CODEC.encode(buf, payload.pos());
+            ByteBufCodecs.stringUtf8(128).encode(buf, payload.station());
+            RECIPE_CODEC.encode(buf, payload.startRecipe());
+            CHOICES_CODEC.encode(buf, payload.startChoices());
+            ByteBufCodecs.VAR_INT.encode(buf, payload.batchSize());
+            ByteBufCodecs.BOOL.encode(buf, payload.fullBatches());
+            ByteBufCodecs.BOOL.encode(buf, payload.sendNow());
+        },
+        buf -> new ConfigurePackagerPayload(BlockPos.STREAM_CODEC.decode(buf), ByteBufCodecs.stringUtf8(128).decode(buf),
+            RECIPE_CODEC.decode(buf), CHOICES_CODEC.decode(buf), ByteBufCodecs.VAR_INT.decode(buf),
+            ByteBufCodecs.BOOL.decode(buf), ByteBufCodecs.BOOL.decode(buf)));
 
     /** Keeps only ingredient words the recipe's steps really offer as choices. */
     private static List<String> validChoices(SequencedAssemblyRecipe recipe, List<String> requested) {
@@ -79,7 +93,10 @@ public record ConfigurePackagerPayload(BlockPos pos, String station, Optional<Re
             ResourceLocation start = recipe != null ? payload.startRecipe().get() : null;
             // configure() keeps the batch size between 1 and a package's slots.
             be.configure(payload.station(), start, recipe != null ? validChoices(recipe, payload.startChoices()) : List.of(),
-                payload.batchSize());
+                payload.batchSize(), payload.fullBatches());
+            if (payload.sendNow()) {
+                be.requestPartialBatch();
+            }
         });
     }
 }

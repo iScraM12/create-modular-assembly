@@ -49,14 +49,15 @@ data remove block 44 240 0 HeldBox
 // expect output/sturdy_sheet with 3 items
 data get block 44 240 0 HeldBox
 data remove block 44 240 0 HeldBox
-// 4. A station elsewhere with the same book and the step press now has the address mill: renaming the line renames it.
+// 4. A station elsewhere with the same book and the step press keeps its own address (since 0.12.2 a line takes its
+// steps only for recipes that use two or more of them; the station serves the other recipes' press steps).
 setblock 48 240 0 create:depot
 setblock 49 240 0 create_modular_assembly:assembly_packager[facing=east]
 data merge block 49 240 0 {StationAddress:"press",Book:[I;0,0,0,43690]}
 setblock 48 241 0 minecraft:air
 setblock 49 241 0 create:package_frogport
 #wait 2
-// expect the Frogport's address "mill"
+// expect the Frogport's address "press"
 data get block 49 241 0 AddressFilter
 // 5. Setting a step on the entry ends its line role.
 data merge block 39 240 0 {StationAddress:"cut",LineId:0}
