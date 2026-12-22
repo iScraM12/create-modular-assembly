@@ -35,6 +35,15 @@ Guidance for AI agents working on Create: Modular Assembly.
 - **Cutting does not work at a Depot** (checked in Create 6.0.10 sources, 2026-12-01): Depots run `BeltProcessingBehaviour` of the block two above (Press, Deployer, Spout), but the Mechanical Saw has none; it processes items inserted into its own `ProcessingInventory` (which refuses extraction) and pushes results along its blade in the direction it spins (`getItemMovementVec`), into a `DirectBeltInputBehaviour` such as a Depot, or out as item entities.
 - **Cutting station = two packagers** (Marc's choice, 2026-12-01, over one packager reading a Depot behind the Saw): Packager A (station `cut`, Frogport with that address) feeds the Saw; Saw -> Depot -> Packager B. B is detected automatically (`feedingSaw()`: its target is a Depot and a horizontal neighbour is an upward Saw whose exit is that Depot). B never unpacks, never gives its Frogport an address, and routes in exit mode (`StationRouter.Role.exit`): every incomplete item is sent on, also back to `cut` for repeated cuts; finished items by `LastRecipe` (read from the Saw's inventory) or the last-step fallback for any address the Saw's steps have.
 
+## Branches (since 2026-12-22)
+
+- **`main`** holds released versions only; a push there with a new `mod_version` is released by the `release` job. Never commit to `main` directly.
+- **`dev`** (called `next` until 2026-12-22) collects finished features. CI builds it and pushes its jar to `builds`; test builds for Marc come from here or from a feature branch.
+- **Feature branches:** one per feature or fix, from `dev`, named `feature/<kebab-name>` or `fix/<kebab-name>`. Push it and open a pull request into `dev` with `gh pr create --base dev`; CI builds pull requests (without pushing to `builds`). Merge with a merge commit (`gh pr merge --merge --delete-branch`) only when Marc says so, usually after his test round, then pull `dev`.
+- Small changes that don't touch the mod (docs, typos, `.gitignore`) may go straight to `dev`.
+- **Release:** on `dev`, bump `mod_version` and add the `CHANGELOG.md` entry, then merge `dev` into `main` and push. Hotfix: `fix/<name>` from `main`, pull request into `main`, release, then merge `main` into `dev`.
+- `builds` and `build-logs` are written by CI only; never commit to them.
+
 ## Building and testing
 
 - Since 2026-12-01 the agent's workspace has network access (Marc enabled it), so `./gradlew build` works locally (first run about 3 minutes, then seconds). Build and run the unit tests locally before pushing. The shell on Marc's PC still has no internet.
@@ -113,7 +122,7 @@ Guidance for AI agents working on Create: Modular Assembly.
 - Not needed for now: output and scrap names per station (the book's per-book names are enough). The Address Book recipe Book + Cardboard stays.
 - Still open then: the Postbox convenience (from M5), nicer tag names, per-recipe keys in the book (`create:precision_mechanism#2`), KubeJS binding for the route event. See "Plan for the next version" below (2026-12-02).
 
-**How the next version is built (Marc, 2026-12-01):** one feature at a time, each with its own test round: batch mode first (it touches routing), then JEI, then Ponder (so the scenes show the final behaviour). Work happens on the `next` branch: CI builds it (and pushes its jar to `builds`) but only main releases. Test builds count up from 0.10.0; merge to main for the release.
+**How the next version is built (Marc, 2026-12-01):** one feature at a time, each with its own test round: batch mode first (it touches routing), then JEI, then Ponder (so the scenes show the final behaviour). Work happened on the `next` branch (now `dev`, see "Branches"): CI builds it (and pushes its jar to `builds`) but only main releases. Test builds count up from 0.10.0; merge to main for the release.
 
 ### Batch mode (0.10.0; Marc: batches formed at the start station)
 
@@ -189,7 +198,7 @@ Kept out of the next version on purpose: Marc wants fewer features per release s
 ## Plan for the next version (Marc, 2026-12-02, after the 0.11.0 release)
 
 - **Decided 2026-12-02 (evening):** tag names stay as they are (Marc chose "keep", so no migration either); order per-recipe keys, then KubeJS; per-recipe keys get a Recipes tab in the book.
-- **Planned** (one feature at a time with a test round each, on `next`):
+- **Planned** (one feature at a time with a test round each, each on its own feature branch into `dev`):
   - ~~Nicer tag names~~: dropped by Marc 2026-12-02.
   - **Per-recipe keys in the Address Book:** rename one step of one recipe (`create:precision_mechanism#2`) instead of every step with that address, so two recipes sharing a step can go to different stations.
   - **KubeJS binding for the route event:** let KubeJS scripts read and change a package's address (`api/AssemblyRouteEvent`), as an optional integration.
