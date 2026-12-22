@@ -16,6 +16,12 @@ Guidance for AI agents working on Create: Modular Assembly.
 - **AI disclosure:** source files, scripts and workflows start with a header line "Written with the help of Claude, an AI assistant by Anthropic." Keep the notice in the README and the mod description (`neoforge.mods.toml`). Any AI-made texture or image is labelled as such where it is shown.
 - Clarify first, build later; Marc tests every milestone in game.
 
+## Local OpenCode setup (since 2026-12-22)
+
+- Besides cloud sessions, Marc works locally with OpenCode on Windows 11 (PowerShell). The local clone is `E:\002_Work\projects\minecraft\create-modular-assembly`.
+- Local sessions have internet access and can read and write `D:\006_Minecraft\Instances` directly. The notes below about `device_commit_files`, the shell without internet and the Linux-only tools (Xvfb, `tools/visual/launch.sh`) apply to cloud sessions only. Use `gradlew.bat` locally.
+- Git pushes over SSH; the GitHub CLI `gh` is available (fallback `C:\Program Files\GitHub CLI\gh.exe`). The branch and release rules below apply unchanged.
+
 ## Decisions so far (from the design doc, 2026-12-01)
 
 - Automatic addresses `<step>/<ingredient>` with short words for Create's steps (`deploy/cogwheel`, `fill/lava`, `press`, `cut`), finished items `output/<item>`, scrap `scrap/<item>`; no prefix by default (config). **Create's address fields hold 25 characters** (Frogport/Postbox screen and `AddressEditBox`; the Frogport screen saves its cut text on close), so step addresses are capped at 25 by `Tokens.fit` (cut + `~` + 2-char hash). Output/scrap addresses stay whole and are collected with wildcards (`output/*`). Decided by Marc 2026-12-01 after the first M2 test, replacing `assembly/<step>/<ingredient>`. All lookups go through an `AddressResolver`: automatic, or a packager's Address Book (M4; the reserved `addressMode` config was dropped).

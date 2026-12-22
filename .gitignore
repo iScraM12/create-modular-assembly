@@ -43,3 +43,10 @@ run/
 run/
 runs/
 __pycache__/
+
+### Local tooling ###
+.env.*
+*.log
+node_modules/
+.venv/
+dist/
