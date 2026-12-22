@@ -20,7 +20,7 @@ Guidance for AI agents working on Create: Modular Assembly.
 
 - Besides cloud sessions, Marc works locally with OpenCode on Windows 11 (PowerShell). The local clone is `E:\002_Work\projects\minecraft\create-modular-assembly`.
 - Local sessions have internet access and can read and write `D:\006_Minecraft\Instances` directly. The notes below about `device_commit_files`, the shell without internet and the Linux-only tools (Xvfb, `tools/visual/launch.sh`) apply to cloud sessions only. Use `gradlew.bat` locally.
-- Git pushes over SSH; the GitHub CLI `gh` is available (fallback `C:\Program Files\GitHub CLI\gh.exe`). The branch and release rules below apply unchanged.
+- Git pushes over SSH; the GitHub CLI `gh` is available (fallback `E:\Tools\gh\bin\gh.exe`). The branch and release rules below apply unchanged.
 
 ## Decisions so far (from the design doc, 2026-12-01)
 
