@@ -41,7 +41,8 @@ Guidance for AI agents working on Create: Modular Assembly.
 - **`dev`** (called `next` until 2026-12-22) collects finished features. CI builds it and pushes its jar to `builds`; test builds for Marc come from here or from a feature branch.
 - **Feature branches:** one per feature or fix, from `dev`, named `feature/<kebab-name>` or `fix/<kebab-name>`. Push it and open a pull request into `dev` with `gh pr create --base dev`; CI builds pull requests (without pushing to `builds`). Merge only when Marc says so, through `/merge-pr` (the reviewer agent reviews the PR first and comments on it; critical or important findings stop the merge; then a merge commit with `gh pr merge --merge --delete-branch`), usually after his test round, then pull `dev`.
 - Small changes that don't touch the mod (docs, typos, `.gitignore`) may go straight to `dev`.
-- **Release:** on `dev`, bump `mod_version` and add the `CHANGELOG.md` entry, then merge `dev` into `main` and push. Hotfix: `fix/<name>` from `main`, pull request into `main`, release, then merge `main` into `dev`.
+- **Changelog:** every feature or fix PR adds its player-facing bullets under `## Unreleased` at the top of `CHANGELOG.md`, in the existing style (bold short title, then one sentence; no Keep a Changelog subsections, `tools/release/notes.py` reads the version headings). Docs, CI and refactors need no entry; with nothing to list the section says "Nothing yet."
+- **Release:** on `dev`, bump `mod_version` and rename `## Unreleased` to `## X.Y.Z (beta)` (the marker makes a pre-release; drop it for a full release), add a new empty `## Unreleased` with "Nothing yet." above it, then merge `dev` into `main` and push. Hotfix: `fix/<name>` from `main`, pull request into `main`, release, then merge `main` into `dev`.
 - `builds` and `build-logs` are written by CI only; never commit to them.
 
 ## Building and testing

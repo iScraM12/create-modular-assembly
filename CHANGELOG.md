@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+Nothing yet.
+
 ## 0.12.0 (beta)
 
 - **Per-recipe addresses:** the Address Book's new Recipes tab gives one step of one recipe an address of its own; stations can serve it (click with the step's item, or pick it in the screen).
