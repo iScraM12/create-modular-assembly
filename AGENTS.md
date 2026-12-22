@@ -39,7 +39,7 @@ Guidance for AI agents working on Create: Modular Assembly.
 
 - **`main`** holds released versions only; a push there with a new `mod_version` is released by the `release` job. Never commit to `main` directly.
 - **`dev`** (called `next` until 2026-12-22) collects finished features. CI builds it and pushes its jar to `builds`; test builds for Marc come from here or from a feature branch.
-- **Feature branches:** one per feature or fix, from `dev`, named `feature/<kebab-name>` or `fix/<kebab-name>`. Push it and open a pull request into `dev` with `gh pr create --base dev`; CI builds pull requests (without pushing to `builds`). Merge with a merge commit (`gh pr merge --merge --delete-branch`) only when Marc says so, usually after his test round, then pull `dev`.
+- **Feature branches:** one per feature or fix, from `dev`, named `feature/<kebab-name>` or `fix/<kebab-name>`. Push it and open a pull request into `dev` with `gh pr create --base dev`; CI builds pull requests (without pushing to `builds`). Merge only when Marc says so, through `/merge-pr` (the reviewer agent reviews the PR first and comments on it; critical or important findings stop the merge; then a merge commit with `gh pr merge --merge --delete-branch`), usually after his test round, then pull `dev`.
 - Small changes that don't touch the mod (docs, typos, `.gitignore`) may go straight to `dev`.
 - **Release:** on `dev`, bump `mod_version` and add the `CHANGELOG.md` entry, then merge `dev` into `main` and push. Hotfix: `fix/<name>` from `main`, pull request into `main`, release, then merge `main` into `dev`.
 - `builds` and `build-logs` are written by CI only; never commit to them.
